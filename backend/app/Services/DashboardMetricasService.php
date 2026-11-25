@@ -48,7 +48,11 @@ class DashboardMetricasService
             }
         }
 
-        [$periodoStr, $inicio, $fin, $labelPeriodo] = $this->resolverRangoFechas($periodo);
+        [$periodoStr, $inicio, $fin, $labelPeriodo] = $this->resolverRangoFechas(
+            $periodo,
+            $request->get('fecha_desde'),
+            $request->get('fecha_hasta')
+        );
 
         // Auto-saneamiento removido para evitar overhead (UPDATE en GET).
         // Se ejecuta por comando Artisan (SanearFechasInventario).
@@ -334,10 +338,33 @@ class DashboardMetricasService
         ]);
     }
 
-    public function resolverRangoFechas(string $periodo): array
+    public function resolverRangoFechas(string $periodo, ?string $fechaDesde = null, ?string $fechaHasta = null): array
     {
         $now = Carbon::now('America/Bogota');
         $inicio = null; $fin = null; $labelPeriodo = 'Histórico Completo';
+
+        $fechaDesde = $fechaDesde !== null ? trim($fechaDesde) : '';
+        $fechaHasta = $fechaHasta !== null ? trim($fechaHasta) : '';
+
+        if ($fechaDesde !== '' || $fechaHasta !== '') {
+            try {
+                $inicio = $fechaDesde !== ''
+                    ? Carbon::parse($fechaDesde, 'America/Bogota')->startOfDay()
+                    : Carbon::create(2000, 1, 1, 0, 0, 0, 'America/Bogota');
+                $fin = $fechaHasta !== ''
+                    ? Carbon::parse($fechaHasta, 'America/Bogota')->endOfDay()
+                    : $now->copy()->endOfDay();
+
+                if ($inicio->gt($fin)) {
+                    [$inicio, $fin] = [$fin->copy()->startOfDay(), $inicio->copy()->endOfDay()];
+                }
+
+                $labelPeriodo = 'Del ' . $inicio->format('d/m/Y') . ' al ' . $fin->format('d/m/Y');
+                return [$periodo, $inicio, $fin, $labelPeriodo];
+            } catch (\Exception $e) {
+                // Continuar con el período estándar si el formato de fecha es inválido
+            }
+        }
 
         switch ($periodo) {
             case 'dia': case 'hoy':

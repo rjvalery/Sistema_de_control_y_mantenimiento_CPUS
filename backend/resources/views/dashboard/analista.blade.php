@@ -377,10 +377,20 @@
             <div class="text-muted" style="font-size: 0.72rem;">Registro cronológico y auditoría técnica de equipos atendidos</div>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
-            <a href="#" id="btnDescargarExcel" class="btn btn-sm btn-outline-success d-inline-flex align-items-center gap-2 fw-semibold px-3 py-1 shadow-sm" style="border-radius: 8px;">
-                <i class="fa-solid fa-file-excel text-success"></i>
-                <span>Descargar Bitácora</span>
-            </a>
+            <div class="d-flex flex-wrap align-items-center gap-2 bg-light border px-2 py-1" style="border-radius: 8px;">
+                <div class="d-flex align-items-center gap-1">
+                    <label for="exportFechaDesde" class="small text-muted fw-semibold mb-0" style="font-size: 0.74rem;">Desde:</label>
+                    <input type="date" id="exportFechaDesde" class="form-control form-control-sm bg-white py-0 px-2" style="font-size: 0.78rem; height: 28px; width: 130px; border-radius: 6px;" title="Fecha desde para descargar bitácora" value="{{ !empty($fechaDesde) ? \Carbon\Carbon::parse($fechaDesde)->format('Y-m-d') : '' }}">
+                </div>
+                <div class="d-flex align-items-center gap-1">
+                    <label for="exportFechaHasta" class="small text-muted fw-semibold mb-0" style="font-size: 0.74rem;">Hasta:</label>
+                    <input type="date" id="exportFechaHasta" class="form-control form-control-sm bg-white py-0 px-2" style="font-size: 0.78rem; height: 28px; width: 130px; border-radius: 6px;" title="Fecha hasta para descargar bitácora" value="{{ !empty($fechaHasta) ? \Carbon\Carbon::parse($fechaHasta)->format('Y-m-d') : '' }}">
+                </div>
+                <a href="#" id="btnDescargarExcel" class="btn btn-sm btn-outline-success d-inline-flex align-items-center gap-2 fw-semibold px-3 py-1 shadow-sm bg-white" style="border-radius: 8px;">
+                    <i class="fa-solid fa-file-excel text-success"></i>
+                    <span>Descargar Bitácora</span>
+                </a>
+            </div>
             <!-- Selector de Período Reubicado -->
             <div class="d-flex align-items-center gap-1">
                 <label for="filtroPeriodoMatrizSelect" class="small fw-semibold text-secondary mb-0 d-none d-sm-inline-flex align-items-center gap-1">
@@ -520,13 +530,24 @@ let totalPaginas = {{ $maquinasIntervenidas->lastPage() }};
 let totalRegistros = {{ $maquinasIntervenidas->total() }};
 
 document.addEventListener('DOMContentLoaded', function () {
+    const inputDesde = document.getElementById('exportFechaDesde');
+    const inputHasta = document.getElementById('exportFechaHasta');
+    if (inputDesde) inputDesde.addEventListener('change', actualizarEnlaceExportar);
+    if (inputHasta) inputHasta.addEventListener('change', actualizarEnlaceExportar);
     actualizarEnlaceExportar();
 });
 
 function actualizarEnlaceExportar() {
     const btn = document.getElementById('btnDescargarExcel');
     if (btn) {
-        btn.href = `{{ route('dashboard.exportar') }}?periodo=${periodoActual}&analista_id=${analistaActual}`;
+        const fechaDesde = document.getElementById('exportFechaDesde')?.value || '';
+        const fechaHasta = document.getElementById('exportFechaHasta')?.value || '';
+        const params = new URLSearchParams();
+        if (periodoActual) params.set('periodo', periodoActual);
+        if (analistaActual) params.set('analista_id', analistaActual);
+        if (fechaDesde) params.set('fecha_desde', fechaDesde);
+        if (fechaHasta) params.set('fecha_hasta', fechaHasta);
+        btn.href = `{{ route('dashboard.exportar') }}?` + params.toString();
     }
 }
 
@@ -735,6 +756,13 @@ function aplicarFiltros(nuevoPeriodo = null, nuevoAnalista = null, nuevaPagina =
         const selectPeriodoMatriz = document.getElementById('filtroPeriodoMatrizSelect');
         if (selectPeriodoMatriz && selectPeriodoMatriz.value !== periodoActual) {
             selectPeriodoMatriz.value = periodoActual;
+        }
+
+        if (nuevoPeriodo !== null) {
+            const inputDesde = document.getElementById('exportFechaDesde');
+            const inputHasta = document.getElementById('exportFechaHasta');
+            if (inputDesde) inputDesde.value = data.fechaDesde ? String(data.fechaDesde).substring(0, 10) : '';
+            if (inputHasta) inputHasta.value = data.fechaHasta ? String(data.fechaHasta).substring(0, 10) : '';
         }
 
         const kpiCargados = document.getElementById('kpiTotalCargados');

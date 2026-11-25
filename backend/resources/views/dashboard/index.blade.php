@@ -364,11 +364,21 @@
                         <span id="tablaCountBadge" class="fw-semibold text-dark">{{ $maquinasIntervenidas->total() }}</span> en total</p>
                 </div>
 
-                <div class="d-flex align-items-center gap-3">
-                    <a href="#" id="btnDescargarExcel" class="btn btn-sm btn-outline-success d-inline-flex align-items-center gap-2 fw-semibold px-3 py-1 shadow-sm" style="border-radius: 8px;">
-                        <i class="fa-solid fa-file-excel text-success"></i>
-                        <span>Descargar Bitácora</span>
-                    </a>
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                    <div class="d-flex flex-wrap align-items-center gap-2 bg-light border px-2 py-1" style="border-radius: 10px;">
+                        <div class="d-flex align-items-center gap-1">
+                            <label for="exportFechaDesde" class="small text-muted fw-semibold mb-0" style="font-size: 0.74rem;">Desde:</label>
+                            <input type="date" id="exportFechaDesde" class="form-control form-control-sm bg-white py-0 px-2" style="font-size: 0.78rem; height: 28px; width: 130px; border-radius: 6px;" title="Fecha desde para descargar bitácora" value="{{ !empty($fechaDesde) ? \Carbon\Carbon::parse($fechaDesde)->format('Y-m-d') : '' }}">
+                        </div>
+                        <div class="d-flex align-items-center gap-1">
+                            <label for="exportFechaHasta" class="small text-muted fw-semibold mb-0" style="font-size: 0.74rem;">Hasta:</label>
+                            <input type="date" id="exportFechaHasta" class="form-control form-control-sm bg-white py-0 px-2" style="font-size: 0.78rem; height: 28px; width: 130px; border-radius: 6px;" title="Fecha hasta para descargar bitácora" value="{{ !empty($fechaHasta) ? \Carbon\Carbon::parse($fechaHasta)->format('Y-m-d') : '' }}">
+                        </div>
+                        <a href="#" id="btnDescargarExcel" class="btn btn-sm btn-outline-success d-inline-flex align-items-center gap-2 fw-semibold px-3 py-1 shadow-sm bg-white" style="border-radius: 8px;">
+                            <i class="fa-solid fa-file-excel text-success"></i>
+                            <span>Descargar Bitácora</span>
+                        </a>
+                    </div>
                     <nav class="mes-segmented" aria-label="Filtro de período" id="segmentedPeriodo">
                         @foreach ($segmentos as $valor => $texto)
                             <a href="{{ route('dashboard', array_merge($filtrosExtra, ['periodo' => $valor])) }}"
@@ -493,6 +503,10 @@
 @section('scripts')
 <script>
     document.addEventListener('DOMContentLoaded', function () {
+        const inputDesde = document.getElementById('exportFechaDesde');
+        const inputHasta = document.getElementById('exportFechaHasta');
+        if (inputDesde) inputDesde.addEventListener('change', actualizarEnlaceExportar);
+        if (inputHasta) inputHasta.addEventListener('change', actualizarEnlaceExportar);
         actualizarEnlaceExportar();
     });
 
@@ -501,7 +515,14 @@
         if (btn) {
             const periodoActual = '{{ $periodoActivo }}';
             const analistaActual = '{{ request("analista_id") }}';
-            btn.href = `{{ route('dashboard.exportar') }}?periodo=${periodoActual}&analista_id=${analistaActual}`;
+            const fechaDesde = document.getElementById('exportFechaDesde')?.value || '';
+            const fechaHasta = document.getElementById('exportFechaHasta')?.value || '';
+            const params = new URLSearchParams();
+            if (periodoActual) params.set('periodo', periodoActual);
+            if (analistaActual) params.set('analista_id', analistaActual);
+            if (fechaDesde) params.set('fecha_desde', fechaDesde);
+            if (fechaHasta) params.set('fecha_hasta', fechaHasta);
+            btn.href = `{{ route('dashboard.exportar') }}?` + params.toString();
         }
     }
 </script>
