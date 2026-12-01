@@ -2,29 +2,21 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\DiademaLote;
 use App\Models\Equipo;
 use App\Models\GarantiaPortatil;
 use App\Models\InventarioGeneral;
+use App\Models\MonitorRegistro;
 use App\Models\SopladoRegistro;
 use App\Models\Usuario;
 use App\Services\BitacoraExportService;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
-use Carbon\Carbon;
 
 class DashboardController extends Controller
 {
-    /**
-     * Meta de intervenciones por día para cada línea técnica (capacidad de referencia).
-     * Se puede sobreescribir con DASHBOARD_META_DIARIA_LINEA en el .env.
-     */
-    private const META_DIARIA_LINEA = 10;
-
-    /** Días hábiles equivalentes por período para escalar la capacidad. */
-    private const DIAS_POR_PERIODO = ['dia' => 1, 'semana' => 5, 'mes' => 22, 'anio' => 260];
-
     public function index(Request $request, \App\Services\DashboardMetricasService $service)
     {
         $data = $service->resolverDashboard($request);
@@ -53,6 +45,7 @@ class DashboardController extends Controller
         return [
             'status'               => 'success',
             'periodo'              => $data['periodo'],
+            'modulo'               => $data['modulo'] ?? 'todos',
             'labelPeriodo'         => $data['labelPeriodo'],
             'fechaDesde'           => $data['fechaDesde'] ?? null,
             'fechaHasta'           => $data['fechaHasta'] ?? null,
@@ -62,11 +55,20 @@ class DashboardController extends Controller
             'totalIntervenciones'  => $data['totalIntervenciones'],
             'totalEquipos'         => $data['totalEquipos'],
             'totalCPUs'            => $data['totalCPUs'],
+            'unicosCPUs'           => $data['unicosCPUs'] ?? 0,
             'totalSoplado'         => $data['totalSoplado'],
+            'unicosSoplado'        => $data['unicosSoplado'] ?? 0,
             'totalPortatiles'      => $data['totalPortatiles'],
+            'unicosPortatiles'     => $data['unicosPortatiles'] ?? 0,
+            'totalMonitores'       => $data['totalMonitores'] ?? 0,
+            'unicosMonitores'      => $data['unicosMonitores'] ?? 0,
+            'totalDiademas'        => $data['totalDiademas'] ?? 0,
+            'lotesDiademas'        => $data['lotesDiademas'] ?? 0,
             'porcEq'               => $data['porcEq'],
             'porcSp'               => $data['porcSp'],
             'porcPt'               => $data['porcPt'],
+            'porcMn'               => $data['porcMn'] ?? 0,
+            'porcDd'               => $data['porcDd'] ?? 0,
             'totalTraslados'       => $data['totalTraslados'],
             'maquinasIntervenidas' => $items,
             'total_registros'      => $data['total_registros'],
@@ -81,18 +83,22 @@ class DashboardController extends Controller
         ];
     }
 
-
-
+    /**
+     * Exporta en formato CSV compatible con Excel TODA la información ingresada por los analistas
+     * en los distintos módulos (Diagnóstico CPU, Soplado, Portátiles, Monitores y Diademas),
+     * respetando rango de fechas, período, analista y módulo.
+     */
     public function exportarBitacora(Request $request, BitacoraExportService $exportService)
     {
         $user = auth()->user();
-        $periodo = strtolower(trim($request->get('periodo', 'dia')));
-        
+        $periodo = strtolower(trim((string) $request->get('periodo', 'dia')));
+
         $esAdmin = $user && $user->hasRole('admin');
-        $esRestringido = !$esAdmin && ($user && ($user->can('dashboard.ver_solo_propio') || $user->hasRole('analista') || $user->rol === 'analista'));
-        
+        $tieneGlobales = $esAdmin || ($user && $user->can('dashboard.metricas_globales'));
+        $esRestringido = !$tieneGlobales && ($user && ($user->can('dashboard.ver_solo_propio') || $user->hasRole('analista') || $user->rol === 'analista'));
+
         $nombreUsuario = $user ? ($user->name ?? $user->nombre) : null;
-        
+
         $filtroAnalistaNombre = null;
         if ($esRestringido) {
             $filtroAnalistaNombre = $nombreUsuario;
@@ -111,399 +117,560 @@ class DashboardController extends Controller
 
         $service = app(\App\Services\DashboardMetricasService::class);
         [$periodo, $inicio, $fin] = $service->resolverRangoFechas($periodo, $fechaDesde, $fechaHasta);
+        $inicioStr = $inicio ? $inicio->toDateTimeString() : null;
+        $finStr = $fin ? $fin->toDateTimeString() : null;
 
-        $query = InventarioGeneral::query()->with(['garantiasPortatiles', 'equipos', 'soplados'])->where('intervenido', 1);
-
-        if ($filtroAnalistaNombre) {
-            $query->where('analista_intervencion', $filtroAnalistaNombre);
-        }
-
-        $paramModulo = strtolower(trim((string)$request->get('modulo', '')));
-        if ($paramModulo && $paramModulo !== 'todos') {
-            if (str_contains($paramModulo, 'cpu')) {
-                $query->where(function($q) {
-                    $q->where('modulo_intervencion', 'like', '%CPU%')
-                      ->orWhere('tipo_equipo', 'like', '%CPU%');
-                });
-            } elseif (str_contains($paramModulo, 'portat') || str_contains($paramModulo, 'laptop')) {
-                $query->where(function($q) {
-                    $q->where('modulo_intervencion', 'like', '%Portát%')
-                      ->orWhere('modulo_intervencion', 'like', '%Laptop%');
-                });
-            } elseif (str_contains($paramModulo, 'sopla')) {
-                $query->where('modulo_intervencion', 'like', '%sopla%');
-            } else {
-                $query->where('modulo_intervencion', 'like', "%{$paramModulo}%");
-            }
-        }
-
-        if ($inicio && $fin) {
-            $query->whereRaw('COALESCE(fecha_intervencion, created_at) BETWEEN ? AND ?', [
-                $inicio->toDateTimeString(),
-                $fin->toDateTimeString()
-            ]);
-        }
-
-        $query->orderBy('id', 'desc');
+        $paramModulo = strtolower(trim((string) $request->get('modulo', 'todos')));
+        $incluirTodos = ($paramModulo === '' || $paramModulo === 'todos');
+        $incluirCpu = $incluirTodos || str_contains($paramModulo, 'cpu') || str_contains($paramModulo, 'equipo');
+        $incluirSoplado = $incluirTodos || str_contains($paramModulo, 'sopla');
+        $incluirPortatiles = $incluirTodos || str_contains($paramModulo, 'portat') || str_contains($paramModulo, 'laptop') || str_contains($paramModulo, 'garant');
+        $incluirMonitores = $incluirTodos || str_contains($paramModulo, 'monitor');
+        $incluirDiademas = $incluirTodos || str_contains($paramModulo, 'diadema');
 
         $encabezados = [
-            'ID / RADICADO',
+            'ID REGISTRO',
+            'FECHA INTERVENCIÓN',
+            'MÓDULO',
+            'ANALISTA',
+            'TRASLADO',
             'PLACA',
             'SERIAL',
-            'MÓDULO',
             'MARCA',
             'MODELO',
-            'FALLA / CONDICIÓN',
+            'TIPO DE GESTIÓN',
+            'ESTADO ACTUAL',
+            'ESTADO FINAL',
             'INTERVENCIÓN REALIZADA',
             'PIEZA / COMPONENTE INTERVENIDO',
             'ORIGEN PIEZA',
-            'TRASLADO',
-            'ANALISTA',
-            'FECHA INTERVENCIÓN'
+            'FRU',
+            'ENERGIZA',
+            'DA VIDEO',
+            'DETECTA DISCO',
+            'INGRESO BIOS',
+            'PASTA TÉRMICA',
+            'MÁQUINA CONTENÍA',
+            'GEL CUCARACHAS',
+            'TEST LENOVO',
+            'GARANTÍA',
+            'MOTIVO / SOLUCIÓN GARANTÍA',
+            'NÚMERO TICKET',
+            'SERIAL DISCO',
+            'NOVEDAD / DIAGNÓSTICO / OBSERVACIONES',
+            'GESTIÓN IT',
+            'MOTIVO BAJA',
+            'UBICACIÓN DESTINO',
+            'EVIDENCIA (FOTO)',
         ];
-        
+
         if ((!empty($fechaDesde) || !empty($fechaHasta)) && $inicio && $fin) {
             $desdeStr = $inicio->format('Y-m-d');
             $hastaStr = $fin->format('Y-m-d');
             $sufijoArchivo = ($desdeStr === $hastaStr) ? $desdeStr : "{$desdeStr}_a_{$hastaStr}";
+        } elseif ($inicio && $fin) {
+            $sufijoArchivo = $periodo . '_' . $inicio->format('Y-m-d') . '_a_' . $fin->format('Y-m-d');
         } else {
-            $sufijoArchivo = Carbon::now('America/Bogota')->format('Y-m-d');
+            $sufijoArchivo = 'Historico_' . Carbon::now('America/Bogota')->format('Y-m-d');
         }
 
-        $nombreArchivo = 'Bitacora_Maquinas_Intervenidas_' . $sufijoArchivo . '.csv';
+        if (!$incluirTodos) {
+            $sufijoArchivo = preg_replace('/[^a-zA-Z0-9_-]/', '', $paramModulo) . '_' . $sufijoArchivo;
+        }
 
-        return $exportService->exportarCsvStream($nombreArchivo, $encabezados, $query, function ($row) {
-            // 1. Obtener candidatos de búsqueda con y sin prefijos (B, BR, numérico)
-            $candidatosBase = array_unique(array_filter([
-                $row->placa_id,
-                $row->serial,
-                $row->identificador_1,
-                $row->identificador_2
-            ]));
-            $candidatos = $candidatosBase;
-            foreach ($candidatosBase as $c) {
-                $c = trim((string)$c);
-                if (preg_match('/^B([0-9]+)$/i', $c, $m)) {
-                    $candidatos[] = $m[1];
-                    $candidatos[] = 'BR' . $m[1];
-                } elseif (preg_match('/^BR([0-9]+)$/i', $c, $m)) {
-                    $candidatos[] = $m[1];
-                    $candidatos[] = 'B' . $m[1];
-                } elseif (ctype_digit($c)) {
-                    $candidatos[] = 'B' . $c;
-                    $candidatos[] = 'BR' . $c;
+        $nombreArchivo = 'Bitacora_Completa_Intervenciones_' . $sufijoArchivo . '.csv';
+
+        $colFechaSoplado = Schema::hasColumn('soplado_registros', 'fecha_registro')
+            ? 'COALESCE(fecha_registro, created_at)'
+            : 'created_at';
+        $colFechaPort = Schema::hasColumn('garantias_portatiles', 'fecha_creacion')
+            ? 'COALESCE(created_at, fecha_creacion)'
+            : 'created_at';
+
+        return $exportService->exportarCsvDesdeCallback($nombreArchivo, $encabezados, function (\Closure $escribirFila) use (
+            $filtroAnalistaNombre,
+            $inicioStr,
+            $finStr,
+            $incluirCpu,
+            $incluirSoplado,
+            $incluirPortatiles,
+            $incluirMonitores,
+            $incluirDiademas,
+            $colFechaSoplado,
+            $colFechaPort
+        ) {
+            // Mapa liviano de inventario (marca/modelo/traslado) precargado una sola vez sin conflictos de collation
+            $invMapGlobal = $this->construirMapaInventarioLiviano();
+
+            // 1. MÓDULO DIAGNÓSTICO CPU (equipos)
+            if ($incluirCpu) {
+                $qCpu = Equipo::query();
+                if ($filtroAnalistaNombre) {
+                    $qCpu->where('nombre_analista', $filtroAnalistaNombre);
                 }
-            }
-            $candidatos = array_values(array_unique(array_filter($candidatos)));
-
-            // 2. Cargar intervenciones en Equipos (CPU), Portátiles y Soplado
-            $equipos = $row->equipos ?? collect();
-            if ($equipos->isEmpty() && !empty($candidatos)) {
-                $equipos = \App\Models\Equipo::where(function($q) use ($candidatos) {
-                    $q->whereIn('placa_id', $candidatos)->orWhereIn('serial', $candidatos);
-                })->orderBy('id', 'asc')->get();
-            }
-
-            $garantias = $row->garantiasPortatiles ?? collect();
-            if ($garantias->isEmpty() && !empty($candidatos)) {
-                $garantias = \App\Models\GarantiaPortatil::where(function($q) use ($candidatos) {
-                    $q->whereIn('placa_id_equipo', $candidatos)
-                      ->orWhereIn('serial', $candidatos)
-                      ->orWhereIn('serial_disco', $candidatos);
-                })->orderBy('id', 'asc')->get();
-            }
-
-            $soplados = $row->soplados ?? collect();
-            if ($soplados->isEmpty() && !empty($candidatos) && str_contains(strtolower((string)$row->modulo_intervencion), 'sopla')) {
-                $soplados = \App\Models\SopladoRegistro::where(function($q) use ($candidatos) {
-                    $q->whereIn('placa_id', $candidatos)->orWhereIn('serial', $candidatos);
-                })->orderBy('id', 'asc')->get();
-            }
-
-            // 3. Determinar fecha real de intervención más reciente
-            $fecha = $row->fecha_intervencion;
-            if ($equipos->isNotEmpty()) {
-                $ultimoEq = $equipos->sortByDesc('id')->first();
-                $fecha = $ultimoEq->fecha_creacion ?? $fecha;
-            } elseif ($garantias->isNotEmpty()) {
-                $ultimaGar = $garantias->sortByDesc('id')->first();
-                $fecha = $ultimaGar->created_at ?? $ultimaGar->fecha_creacion ?? $fecha;
-            } elseif ($soplados->isNotEmpty()) {
-                $ultimoSop = $soplados->sortByDesc('id')->first();
-                $fecha = $ultimoSop->created_at ?? $fecha;
-            }
-            if (!$fecha) {
-                $fecha = $row->created_at;
-            }
-
-            if ($fecha) {
-                if (is_string($fecha)) {
-                    $fecha = Carbon::parse($fecha);
+                if ($inicioStr && $finStr) {
+                    $qCpu->whereBetween('fecha_creacion', [$inicioStr, $finStr]);
                 }
-                $fechaStr = $fecha->setTimezone('America/Bogota')->format('d/m/Y H:i:s');
-            } else {
-                $fechaStr = '';
-            }
+                $qCpu->orderByDesc('id')->chunk(1000, function ($chunk) use ($escribirFila, $invMapGlobal) {
+                    foreach ($chunk as $eq) {
+                        $inv = $this->buscarEnMapaInventario($invMapGlobal, [$eq->placa_id, $eq->serial]);
+                        $placa = $eq->placa_id ?: ($inv?->identificador_1 ?: ($inv?->placa_id ?: 'N/A'));
+                        $serial = $eq->serial ?: ($inv?->identificador_2 ?: ($inv?->serial ?: 'N/A'));
+                        $traslado = $eq->num_traslado ?: ($inv?->num_traslado ?: 'N/A');
 
-            // 4. Determinar analista de la intervención
-            $analistaFinal = $row->analista_intervencion;
-            if ($equipos->isNotEmpty() && !empty($equipos->sortByDesc('id')->first()->nombre_analista)) {
-                $analistaFinal = $equipos->sortByDesc('id')->first()->nombre_analista;
-            } elseif ($garantias->isNotEmpty() && !empty($garantias->sortByDesc('id')->first()->nombre_analista)) {
-                $analistaFinal = $garantias->sortByDesc('id')->first()->nombre_analista;
-            } elseif ($soplados->isNotEmpty() && !empty($soplados->sortByDesc('id')->first()->nombre_analista)) {
-                $analistaFinal = $soplados->sortByDesc('id')->first()->nombre_analista;
-            }
+                        $detallePieza = $this->formatearDetalleIntervencion($eq->que_va_intervenir, $eq->origen_pieza);
+                        $tipo = trim((string) $eq->tipo_gestion);
+                        $estadoAct = trim((string) $eq->estado_actual);
 
-            // 5. Determinar módulo atendido
-            $moduloFinal = $row->modulo_intervencion;
-            if ($equipos->isNotEmpty()) {
-                $moduloFinal = 'Diagnóstico CPU';
-            } elseif ($garantias->isNotEmpty()) {
-                $moduloFinal = 'Diagnóstico Portátiles';
-            } elseif ($soplados->isNotEmpty() && (empty($moduloFinal) || strcasecmp($moduloFinal, 'Equipo') === 0)) {
-                $moduloFinal = 'Soplado';
-            }
-
-            // 6. Usar traslado directo del registro si ya existe
-            $traslado = (!empty($row->num_traslado) && $row->num_traslado !== 'Sin Traslado')
-                ? $row->num_traslado
-                : \App\Models\InventarioGeneral::buscarTrasladoEnSistema($row->identificador_1 ?: ($row->placa_id ?: ''), $row);
-
-            $fallaCondicion = '';
-            $intervencionRealizada = '';
-            $componentesList = [];
-            $origenesList = [];
-            $bloquesHistorial = [];
-
-            // A. Procesar intervenciones en Diagnóstico CPU (Equipos)
-            if ($equipos->isNotEmpty()) {
-                $listaInterv = [];
-                foreach ($equipos as $eq) {
-                    $partes = [];
-                    $tipo = trim((string)$eq->tipo_gestion);
-                    $estadoAct = trim((string)$eq->estado_actual);
-
-                    // Formatear hardware intervenido (Pila, Disco, RAM, ambas, etc.)
-                    $detallePieza = $this->formatearDetalleIntervencion($eq->que_va_intervenir, $eq->origen_pieza);
-
-                    if (!empty($detallePieza['componente'])) {
-                        $componentesList[] = $detallePieza['componente'];
-                    }
-                    if (!empty($detallePieza['origen'])) {
-                        $origenesList[] = $detallePieza['origen'];
-                    }
-
-                    if (!empty($detallePieza['texto'])) {
-                        $partes[] = "Intervención: {$detallePieza['texto']}";
-                        if (!empty($tipo) && !in_array(strtolower($tipo), ['intervencion', 'intervención'])) {
-                            $partes[] = "Gestión: {$tipo}";
+                        $partesResumen = [];
+                        if (!empty($detallePieza['texto'])) {
+                            $partesResumen[] = "Intervención: {$detallePieza['texto']}";
+                        } elseif (in_array(mb_strtolower($tipo, 'UTF-8'), ['intervencion', 'intervención'])) {
+                            $partesResumen[] = 'Intervención Técnica' . (!empty($eq->origen_pieza) ? " [Pieza: {$eq->origen_pieza}]" : '');
+                        } elseif (strcasecmp($tipo, 'Baja') === 0) {
+                            $partesResumen[] = 'Baja' . (!empty($eq->motivo_baja) ? ": {$eq->motivo_baja}" : '');
+                        } elseif (in_array(mb_strtolower($tipo, 'UTF-8'), ['diagnostico', 'diagnóstico'])) {
+                            $partesResumen[] = 'Diagnóstico: ' . ($estadoAct ?: 'Funcional');
+                        } elseif (strcasecmp($tipo, 'Novedad') === 0) {
+                            $partesResumen[] = 'Novedad: ' . ($eq->descripcion_novedad ?: ($estadoAct ?: 'Reportada'));
+                        } elseif (strcasecmp($tipo, 'IT') === 0) {
+                            $partesResumen[] = 'Gestión IT: ' . ($eq->novedad_it ?: 'IT');
+                        } elseif ($tipo !== '') {
+                            $partesResumen[] = $tipo;
+                        } else {
+                            $partesResumen[] = 'Diagnóstico CPU';
                         }
-                    } elseif (in_array(strtolower($tipo), ['intervencion', 'intervención'])) {
-                        $partes[] = "Intervención Técnica" . (!empty($eq->origen_pieza) ? " [Pieza: {$eq->origen_pieza}]" : '');
-                    } elseif (strcasecmp($tipo, 'Baja') === 0) {
-                        $motivo = !empty($eq->motivo_baja) ? ": {$eq->motivo_baja}" : '';
-                        $partes[] = "Baja{$motivo}" . (!empty($eq->serial_disco) ? " [Serial Disco: {$eq->serial_disco}]" : '');
-                    } elseif (in_array(strtolower($tipo), ['diagnostico', 'diagnóstico'])) {
-                        $partes[] = "Diagnóstico: " . ($estadoAct ?: 'Funcional');
-                    } elseif (strcasecmp($tipo, 'Novedad') === 0) {
-                        $partes[] = "Novedad: " . ($eq->descripcion_novedad ?: ($estadoAct ?: 'Reportada'));
-                    } elseif (strcasecmp($tipo, 'IT') === 0) {
-                        $partes[] = "Gestión IT: " . ($eq->novedad_it ?: 'IT');
-                    } else {
-                        $partes[] = $tipo ?: 'Diagnóstico CPU';
-                    }
 
-                    if (!empty($estadoAct) && !in_array(strtolower($tipo), ['diagnostico', 'diagnóstico', 'baja']) && empty($detallePieza['texto'])) {
-                        $partes[] = "Estado: {$estadoAct}";
-                    }
-                    if (!empty($eq->descripcion_novedad) && strcasecmp($tipo, 'Novedad') !== 0) {
-                        $partes[] = "Obs: {$eq->descripcion_novedad}";
-                    }
-                    if (!empty($eq->solucion_garantias)) {
-                        $partes[] = "Garantía: {$eq->solucion_garantias}";
-                    }
-                    if (!empty($eq->novedad_it) && strcasecmp($tipo, 'IT') !== 0) {
-                        $partes[] = "IT: {$eq->novedad_it}";
-                    }
-                    if (!empty($eq->ubicacion_destino)) {
-                        $partes[] = "Destino: {$eq->ubicacion_destino}";
-                    }
-
-                    $itemStr = implode(' | ', $partes);
-                    if ($equipos->count() > 1 && $eq->fecha_creacion) {
-                        $itemStr .= ' [' . Carbon::parse($eq->fecha_creacion)->format('d/m/Y') . ']';
-                    }
-                    $listaInterv[] = $itemStr;
-                }
-
-                $bloquesHistorial[] = implode(' // ', $listaInterv);
-
-                $ultimoEquipo = $equipos->sortByDesc('id')->first();
-                $estFinal = strtoupper(trim((string)$ultimoEquipo->estado_actual));
-                $tipoFinal = strtoupper(trim((string)$ultimoEquipo->tipo_gestion));
-
-                if ($tipoFinal === 'BAJA' || $estFinal === 'BAJA') {
-                    $fallaCondicion = 'BAJA' . ($ultimoEquipo->motivo_baja ? " ({$ultimoEquipo->motivo_baja})" : '');
-                } elseif (str_contains($estFinal, 'GARANT')) {
-                    $fallaCondicion = 'GARANTÍA';
-                } elseif (str_contains($estFinal, 'PENDIENTE')) {
-                    $fallaCondicion = 'PENDIENTE REPUESTO';
-                } elseif ($tipoFinal === 'INTERVENCION' || $tipoFinal === 'INTERVENCIÓN' || !empty($ultimoEquipo->que_va_intervenir)) {
-                    $fallaCondicion = 'INTERVENIDO (' . ($estFinal ?: 'FUNCIONAL') . ')';
-                } elseif (str_contains($estFinal, 'FUNCIONAL')) {
-                    $fallaCondicion = 'FUNCIONAL';
-                } elseif ($tipoFinal === 'NOVEDAD') {
-                    $fallaCondicion = 'NOVEDAD' . ($ultimoEquipo->descripcion_novedad ? ": {$ultimoEquipo->descripcion_novedad}" : '');
-                } elseif (!empty($estFinal)) {
-                    $fallaCondicion = $estFinal;
-                } else {
-                    $fallaCondicion = 'FUNCIONAL';
-                }
-            }
-
-            // B. Procesar intervenciones en Diagnóstico Portátiles / Garantías
-            if ($garantias->isNotEmpty()) {
-                $listaPort = [];
-                foreach ($garantias as $g) {
-                    $pG = [];
-                    $tipoG = trim((string)$g->tipo_gestion);
-
-                    $rawPiezas = trim(($g->pieza_intervenida ?? '') . ' ' . ($g->indique_pieza ?? ''));
-                    $detallePiezaG = $this->formatearDetalleIntervencion($rawPiezas, $g->origen_pieza);
-
-                    if (!empty($detallePiezaG['componente'])) {
-                        $componentesList[] = $detallePiezaG['componente'];
-                    }
-                    if (!empty($detallePiezaG['origen'])) {
-                        $origenesList[] = $detallePiezaG['origen'];
-                    }
-
-                    if (!empty($detallePiezaG['texto'])) {
-                        $pG[] = "Intervención: {$detallePiezaG['texto']}";
-                        if (!empty($tipoG) && !in_array(strtolower($tipoG), ['mantenimiento', 'intervencion'])) {
-                            $pG[] = "Gestión: {$tipoG}";
+                        if ($estadoAct !== '' && !in_array(mb_strtolower($tipo, 'UTF-8'), ['diagnostico', 'diagnóstico', 'baja'])) {
+                            $partesResumen[] = "Estado: {$estadoAct}";
                         }
-                    } elseif (!empty($tipoG)) {
-                        $pG[] = $tipoG;
-                    }
+                        if (!empty($eq->ubicacion_destino)) {
+                            $partesResumen[] = "Destino: {$eq->ubicacion_destino}";
+                        }
 
-                    if (!empty($g->indique_fru)) {
-                        $pG[] = "[FRU: {$g->indique_fru}]";
+                        $escribirFila([
+                            'CPU-' . $eq->id,
+                            $this->formatearFechaCsv($eq->fecha_creacion),
+                            'Diagnóstico CPU',
+                            $eq->nombre_analista ?: 'N/A',
+                            $traslado,
+                            $placa,
+                            $serial,
+                            $inv?->marca ?: 'N/A',
+                            $inv?->modelo ?: 'N/A',
+                            $tipo ?: 'Diagnóstico',
+                            $estadoAct ?: 'N/A',
+                            $estadoAct ?: 'N/A',
+                            implode(' | ', $partesResumen),
+                            $detallePieza['componente'] ?: 'Sin cambio de pieza',
+                            $detallePieza['origen'] ?: 'N/A',
+                            'N/A',
+                            $eq->energiza ?: 'N/A',
+                            $eq->da_video ?: 'N/A',
+                            'N/A',
+                            'N/A',
+                            'N/A',
+                            'N/A',
+                            'N/A',
+                            'N/A',
+                            str_contains(mb_strtoupper($estadoAct, 'UTF-8'), 'GARANT') ? 'Aplica' : 'N/A',
+                            $eq->solucion_garantias ?: '',
+                            '',
+                            '',
+                            $eq->descripcion_novedad ?: '',
+                            $eq->novedad_it ?: '',
+                            $eq->motivo_baja ?: '',
+                            $eq->ubicacion_destino ?: '',
+                            $eq->foto_equipo ?: '',
+                        ]);
                     }
-                    if (!empty($g->serial_disco)) {
-                        $pG[] = "[Serial Disco: {$g->serial_disco}]";
-                    }
-                    if (!empty($g->diagnostico_laptop_intervenido)) {
-                        $pG[] = "Diag: {$g->diagnostico_laptop_intervenido}";
-                    }
-                    if (!empty($g->porque_solicita_garantia)) {
-                        $pG[] = "Garantía: {$g->porque_solicita_garantia}";
-                    }
-                    if (!empty($g->motivo_baja)) {
-                        $pG[] = "Baja: {$g->motivo_baja}";
-                    }
-                    if (!empty($g->numero_ticket)) {
-                        $pG[] = "Ticket: {$g->numero_ticket}";
-                    }
-
-                    $itemG = implode(' | ', $pG);
-                    if ($garantias->count() > 1 && ($g->created_at || $g->fecha_creacion)) {
-                        $itemG .= ' [' . Carbon::parse($g->created_at ?? $g->fecha_creacion)->format('d/m/Y') . ']';
-                    }
-                    $listaPort[] = $itemG;
-                }
-
-                $bloquesHistorial[] = implode(' // ', $listaPort);
-
-                if (empty($fallaCondicion)) {
-                    $ultimaG = $garantias->sortByDesc('id')->first();
-                    $estActG = strtoupper(trim((string)$ultimaG->estado_actual_equipo));
-                    $garG = strtoupper(trim((string)$ultimaG->garantia));
-                    $estFinG = strtoupper(trim((string)$ultimaG->estado_final_equipo));
-
-                    if (str_contains($estActG, 'GARANT') || str_contains($garG, 'APLICA') || str_contains($garG, 'GARANT')) {
-                        $fallaCondicion = 'GARANTÍA';
-                    } elseif (str_contains($estActG, 'BAJA') || str_contains($estFinG, 'BAJA') || !empty($ultimaG->motivo_baja)) {
-                        $fallaCondicion = 'BAJA' . ($ultimaG->motivo_baja ? " ({$ultimaG->motivo_baja})" : '');
-                    } elseif (str_contains($estActG, 'PENDIENTE') || str_contains($estFinG, 'PENDIENTE')) {
-                        $fallaCondicion = 'PENDIENTE REPUESTO';
-                    } elseif (str_contains($estActG, 'FUNCIONAL') || str_contains($estFinG, 'FUNCIONAL')) {
-                        $fallaCondicion = 'FUNCIONAL';
-                    } elseif (!empty($estActG)) {
-                        $fallaCondicion = $estActG;
-                    } else {
-                        $fallaCondicion = 'REVISADO';
-                    }
-                }
+                });
             }
 
-            // C. Procesar mantenimiento en Soplado
-            if ($soplados->isNotEmpty()) {
-                $listaSop = [];
-                foreach ($soplados as $s) {
-                    $txtSop = 'Mantenimiento preventivo, limpieza y soplado';
-                    if (!empty($s->maquina_contenia) && strcasecmp($s->maquina_contenia, 'Normal') !== 0) {
-                        $txtSop .= " ({$s->maquina_contenia})";
-                    }
-                    if (!empty($s->observaciones)) {
-                        $txtSop .= " | Obs: {$s->observaciones}";
-                    }
-                    if ($soplados->count() > 1 && $s->created_at) {
-                        $txtSop .= ' [' . Carbon::parse($s->created_at)->format('d/m/Y') . ']';
-                    }
-                    $listaSop[] = $txtSop;
+            // 2. MÓDULO MANTENIMIENTO Y SOPLADO (soplado_registros)
+            if ($incluirSoplado) {
+                $qSoplado = SopladoRegistro::query();
+                if ($filtroAnalistaNombre) {
+                    $qSoplado->where('nombre_analista', $filtroAnalistaNombre);
                 }
-                $bloquesHistorial[] = implode(' // ', $listaSop);
-
-                if (empty($fallaCondicion)) {
-                    $fallaCondicion = 'COMPLETADO';
+                if ($inicioStr && $finStr) {
+                    $qSoplado->whereRaw("{$colFechaSoplado} BETWEEN ? AND ?", [$inicioStr, $finStr]);
                 }
+                $qSoplado->orderByDesc('id')->chunk(1000, function ($chunk) use ($escribirFila, $invMapGlobal) {
+                    foreach ($chunk as $s) {
+                        $inv = $this->buscarEnMapaInventario($invMapGlobal, [$s->placa_id, $s->serial]);
+                        $placa = $s->placa_id ?: ($inv?->identificador_1 ?: ($inv?->placa_id ?: 'N/A'));
+                        $serial = $s->serial ?: ($inv?->identificador_2 ?: ($inv?->serial ?: 'N/A'));
+                        $traslado = $s->num_traslado ?: ($inv?->num_traslado ?: 'N/A');
+                        $fechaSop = $s->fecha_registro ?? $s->created_at;
+
+                        $detallesSop = ['Mantenimiento preventivo, limpieza y soplado'];
+                        if (!empty($s->pasta_termica) && strcasecmp((string) $s->pasta_termica, 'Si') === 0) {
+                            $detallesSop[] = 'Aplicación de pasta térmica';
+                        }
+                        if (!empty($s->maquina_contenia)) {
+                            $detallesSop[] = "Contenía: {$s->maquina_contenia}";
+                        }
+                        if (!empty($s->gel_cucarachas) && strcasecmp((string) $s->gel_cucarachas, 'Si') === 0) {
+                            $detallesSop[] = 'Aplicación gel cucarachas';
+                        }
+
+                        $escribirFila([
+                            'SOP-' . $s->id,
+                            $this->formatearFechaCsv($fechaSop),
+                            'Mantenimiento Soplado',
+                            $s->nombre_analista ?: 'N/A',
+                            $traslado,
+                            $placa,
+                            $serial,
+                            $inv?->marca ?: 'N/A',
+                            $inv?->modelo ?: 'N/A',
+                            'Soplado / Mantenimiento Preventivo',
+                            'Completado',
+                            'Completado',
+                            implode(' | ', $detallesSop),
+                            (strcasecmp((string) $s->pasta_termica, 'Si') === 0) ? 'Pasta Térmica' : 'Sin cambio de pieza',
+                            'N/A',
+                            'N/A',
+                            $s->energiza ?: 'N/A',
+                            $s->da_video ?: 'N/A',
+                            $s->detecta_disco ?: 'N/A',
+                            $s->ingreso_bios ?: 'N/A',
+                            $s->pasta_termica ?: 'N/A',
+                            $s->maquina_contenia ?: 'N/A',
+                            $s->gel_cucarachas ?: 'N/A',
+                            'N/A',
+                            'N/A',
+                            '',
+                            '',
+                            '',
+                            !empty($s->maquina_contenia) ? "Hallazgo en limpieza: {$s->maquina_contenia}" : '',
+                            '',
+                            '',
+                            '',
+                            $s->foto_ruta ?: '',
+                        ]);
+                    }
+                });
             }
 
-            // D. Consolidar intervención realizada
-            if (!empty($bloquesHistorial)) {
-                $intervencionRealizada = implode(' // ', array_unique($bloquesHistorial));
-            }
-
-            // E. Fallback si no hubo registros en bitácoras específicas
-            if (empty($fallaCondicion)) {
-                $fallaCondicion = $row->observaciones ?? ($row->estado ?? 'N/A');
-                $estadoRaw = strtoupper(trim((string)$row->estado));
-                if (in_array($estadoRaw, ['BAJA', 'DADO DE BAJA', 'DESCARTE', 'SCRAP'])) {
-                    $fallaCondicion = 'BAJA';
-                } elseif (in_array($estadoRaw, ['1', 'INTERVENIDO', 'CARGADO'])) {
-                    $fallaCondicion = 'INTERVENIDO';
+            // 3. MÓDULO DIAGNÓSTICO PORTÁTILES (garantias_portatiles)
+            if ($incluirPortatiles) {
+                $qPort = GarantiaPortatil::query();
+                if ($filtroAnalistaNombre) {
+                    $qPort->where('nombre_analista', $filtroAnalistaNombre);
                 }
+                if ($inicioStr && $finStr) {
+                    $qPort->whereRaw("{$colFechaPort} BETWEEN ? AND ?", [$inicioStr, $finStr]);
+                }
+                $qPort->orderByDesc('id')->chunk(1000, function ($chunk) use ($escribirFila, $invMapGlobal) {
+                    foreach ($chunk as $g) {
+                        $inv = $this->buscarEnMapaInventario($invMapGlobal, [$g->placa_id_equipo, $g->serial, $g->serial_disco]);
+                        $placa = $g->placa_id_equipo ?: ($inv?->identificador_1 ?: ($inv?->placa_id ?: 'N/A'));
+                        $serial = $g->serial ?: ($inv?->identificador_2 ?: ($inv?->serial ?: 'N/A'));
+                        $traslado = $g->numero_traslado ?: ($inv?->num_traslado ?: 'N/A');
+                        $fechaPort = $g->created_at ?? $g->fecha_creacion;
+
+                        $rawPiezas = trim(implode(' / ', array_filter([$g->pieza_intervenida, $g->indique_pieza])));
+                        $detallePiezaG = $this->formatearDetalleIntervencion($rawPiezas, $g->origen_pieza);
+
+                        $partesG = [];
+                        if (!empty($detallePiezaG['texto'])) {
+                            $partesG[] = "Intervención: {$detallePiezaG['texto']}";
+                        }
+                        if (!empty($g->tipo_gestion)) {
+                            $partesG[] = "Gestión: {$g->tipo_gestion}";
+                        }
+                        if (!empty($g->indique_fru)) {
+                            $partesG[] = "FRU: {$g->indique_fru}";
+                        }
+                        if (!empty($g->diagnostico_laptop_intervenido)) {
+                            $partesG[] = "Diag: {$g->diagnostico_laptop_intervenido}";
+                        }
+                        if (!empty($g->porque_solicita_garantia)) {
+                            $partesG[] = "Garantía: {$g->porque_solicita_garantia}";
+                        }
+                        if (!empty($g->numero_ticket)) {
+                            $partesG[] = "Ticket: {$g->numero_ticket}";
+                        }
+                        if (!empty($g->motivo_baja)) {
+                            $partesG[] = "Baja: {$g->motivo_baja}";
+                        }
+
+                        $motivoBajaCompleto = trim(implode(' - ', array_filter([
+                            $g->motivo_baja,
+                            $g->descripcion_baja ?? null,
+                        ])));
+
+                        $escribirFila([
+                            'PORT-' . $g->id,
+                            $this->formatearFechaCsv($fechaPort),
+                            'Diagnóstico Portátiles',
+                            $g->nombre_analista ?: 'N/A',
+                            $traslado,
+                            $placa,
+                            $serial,
+                            $inv?->marca ?: 'N/A',
+                            $inv?->modelo ?: 'N/A',
+                            $g->tipo_gestion ?: 'Diagnóstico',
+                            $g->estado_actual_equipo ?: 'N/A',
+                            $g->estado_final_equipo ?: ($g->estado_actual_equipo ?: 'N/A'),
+                            !empty($partesG) ? implode(' | ', $partesG) : 'Diagnóstico Portátil',
+                            $detallePiezaG['componente'] ?: ($rawPiezas ?: 'Sin cambio de pieza'),
+                            $detallePiezaG['origen'] ?: 'N/A',
+                            $g->indique_fru ?: 'N/A',
+                            $g->energiza ?: 'N/A',
+                            $g->da_video ?: 'N/A',
+                            'N/A',
+                            'N/A',
+                            'N/A',
+                            'N/A',
+                            'N/A',
+                            $g->realizo_test_lenovo ?: 'N/A',
+                            $g->garantia ?: 'N/A',
+                            $g->porque_solicita_garantia ?: '',
+                            $g->numero_ticket ?: '',
+                            $g->serial_disco ?: '',
+                            $g->diagnostico_laptop_intervenido ?: '',
+                            '',
+                            $motivoBajaCompleto,
+                            '',
+                            $g->foto_ruta ?: '',
+                        ]);
+                    }
+                });
             }
 
-            if (empty($intervencionRealizada)) {
-                $intervencionRealizada = $row->observaciones ?: 'Intervención registrada en sistema';
+            // 4. MÓDULO MONITORES (monitores_registros)
+            if ($incluirMonitores && Schema::hasTable('monitores_registros')) {
+                $qMon = MonitorRegistro::query();
+                if ($filtroAnalistaNombre) {
+                    $qMon->where('nombre_analista', $filtroAnalistaNombre);
+                }
+                if ($inicioStr && $finStr) {
+                    $qMon->whereRaw('COALESCE(fecha_ingreso, created_at) BETWEEN ? AND ?', [$inicioStr, $finStr]);
+                }
+                $qMon->orderByDesc('id')->chunk(1000, function ($chunk) use ($escribirFila, $invMapGlobal) {
+                    foreach ($chunk as $m) {
+                        $inv = $this->buscarEnMapaInventario($invMapGlobal, [$m->placa, $m->serial]);
+                        $placa = $m->placa ?: ($inv?->identificador_1 ?: ($inv?->placa_id ?: 'N/A'));
+                        $serial = $m->serial ?: ($inv?->identificador_2 ?: ($inv?->serial ?: 'N/A'));
+                        $traslado = $m->numero_traslado ?: ($inv?->num_traslado ?: 'N/A');
+
+                        $energizaStr = $m->energiza === null ? 'N/A' : ($m->energiza ? 'Si' : 'No');
+                        $videoStr = $m->da_video === null ? 'N/A' : ($m->da_video ? 'Si' : 'No');
+                        $obsCompleta = trim(implode(' | ', array_filter([$m->motivo_novedad, $m->observaciones])));
+
+                        $escribirFila([
+                            'MON-' . $m->id,
+                            $this->formatearFechaCsv($m->fecha_ingreso ?? $m->created_at),
+                            'Monitores',
+                            $m->nombre_analista ?: 'N/A',
+                            $traslado,
+                            $placa,
+                            $serial,
+                            $inv?->marca ?: 'N/A',
+                            $inv?->modelo ?: 'N/A',
+                            ucfirst((string) ($m->tipo_gestion ?: 'Diagnóstico')),
+                            ucfirst((string) ($m->estado_actual ?: 'N/A')),
+                            ucfirst((string) ($m->estado_actual ?: 'N/A')),
+                            'Reacondicionamiento Monitor: ' . ucfirst((string) $m->tipo_gestion) . ($obsCompleta ? " | {$obsCompleta}" : ''),
+                            'Sin cambio de pieza',
+                            'N/A',
+                            'N/A',
+                            $energizaStr,
+                            $videoStr,
+                            'N/A',
+                            'N/A',
+                            'N/A',
+                            'N/A',
+                            'N/A',
+                            'N/A',
+                            strcasecmp((string) $m->estado_actual, 'garantia') === 0 ? 'Aplica' : 'N/A',
+                            '',
+                            '',
+                            '',
+                            $obsCompleta,
+                            '',
+                            strcasecmp((string) $m->estado_actual, 'baja') === 0 ? ($m->motivo_novedad ?: 'Baja') : '',
+                            '',
+                            '',
+                        ]);
+                    }
+                });
             }
 
-            // F. Consolidar piezas y orígenes intervenidos para columnas dedicadas
-            $componentesUnicos = array_values(array_unique(array_filter($componentesList)));
-            $origenesUnicos = array_values(array_unique(array_filter($origenesList)));
+            // 5. MÓDULO DIADEMAS POR LOTE (diademas_lotes + diademas_items)
+            if ($incluirDiademas && Schema::hasTable('diademas_lotes')) {
+                $qDia = DiademaLote::query()->with('items');
+                if ($filtroAnalistaNombre) {
+                    $qDia->where('nombre_analista', $filtroAnalistaNombre);
+                }
+                if ($inicioStr && $finStr) {
+                    $qDia->whereRaw('COALESCE(fecha_ingreso, created_at) BETWEEN ? AND ?', [$inicioStr, $finStr]);
+                }
+                $qDia->orderByDesc('id')->chunk(200, function ($chunk) use ($escribirFila) {
+                    foreach ($chunk as $lote) {
+                        $fechaLote = $this->formatearFechaCsv($lote->fecha_ingreso ?? $lote->created_at);
+                        $resumenLote = "Lote #{$lote->id} ({$lote->total_unidades} uds: {$lote->total_funcionales} F / {$lote->total_garantia} G / {$lote->total_baja} B)";
 
-            $piezaComponenteIntervenido = !empty($componentesUnicos) ? implode(' // ', $componentesUnicos) : 'Sin cambio de pieza';
-            $origenPiezaFinal = !empty($origenesUnicos) ? implode(' // ', $origenesUnicos) : 'N/A';
-
-            return [
-                $row->id,
-                $row->identificador_1 ?: ($row->placa_id ?: 'N/A'),
-                $row->identificador_2 ?: ($row->serial ?: 'N/A'),
-                $moduloFinal ?: ($row->modulo_intervencion ?: 'N/A'),
-                $row->marca ?: 'N/A',
-                $row->modelo ?: 'N/A',
-                $fallaCondicion,
-                $intervencionRealizada,
-                $piezaComponenteIntervenido,
-                $origenPiezaFinal,
-                $traslado ?: ($row->num_traslado ?: 'N/A'),
-                $analistaFinal ?: ($row->analista_intervencion ?: 'N/A'),
-                $fechaStr
-            ];
+                        if ($lote->items && $lote->items->isNotEmpty()) {
+                            foreach ($lote->items as $item) {
+                                $obsItem = trim(implode(' | ', array_filter([$item->motivo, $lote->observaciones])));
+                                $escribirFila([
+                                    'DIA-' . $lote->id . '-' . $item->id,
+                                    $fechaLote,
+                                    'Diademas',
+                                    $lote->nombre_analista ?: 'N/A',
+                                    $lote->numero_traslado ?: 'N/A',
+                                    $item->identificador ?: 'N/A',
+                                    $item->identificador ?: 'N/A',
+                                    $item->marca_modelo ?: 'Diadema',
+                                    $item->marca_modelo ?: 'N/A',
+                                    'Recepción por Lote',
+                                    ucfirst((string) ($item->estado ?: 'N/A')),
+                                    ucfirst((string) ($item->estado ?: 'N/A')),
+                                    "{$resumenLote}" . ($obsItem ? " | {$obsItem}" : ''),
+                                    'Sin cambio de pieza',
+                                    'N/A',
+                                    'N/A',
+                                    'N/A',
+                                    'N/A',
+                                    'N/A',
+                                    'N/A',
+                                    'N/A',
+                                    'N/A',
+                                    'N/A',
+                                    'N/A',
+                                    strcasecmp((string) $item->estado, 'garantia') === 0 ? 'Aplica' : 'N/A',
+                                    strcasecmp((string) $item->estado, 'garantia') === 0 ? ($item->motivo ?: '') : '',
+                                    '',
+                                    '',
+                                    $obsItem,
+                                    '',
+                                    strcasecmp((string) $item->estado, 'baja') === 0 ? ($item->motivo ?: 'Baja') : '',
+                                    '',
+                                    '',
+                                ]);
+                            }
+                        } else {
+                            $escribirFila([
+                                'DIA-LOTE-' . $lote->id,
+                                $fechaLote,
+                                'Diademas',
+                                $lote->nombre_analista ?: 'N/A',
+                                $lote->numero_traslado ?: 'N/A',
+                                "Lote #{$lote->id}",
+                                $lote->numero_traslado ?: 'N/A',
+                                'Diadema',
+                                'N/A',
+                                'Recepción por Lote',
+                                'Completado',
+                                'Completado',
+                                $resumenLote,
+                                'Sin cambio de pieza',
+                                'N/A',
+                                'N/A',
+                                'N/A',
+                                'N/A',
+                                'N/A',
+                                'N/A',
+                                'N/A',
+                                'N/A',
+                                'N/A',
+                                'N/A',
+                                'N/A',
+                                '',
+                                '',
+                                '',
+                                $lote->observaciones ?: '',
+                                '',
+                                '',
+                                '',
+                                '',
+                            ]);
+                        }
+                    }
+                });
+            }
         });
+    }
+
+    /**
+     * Construye un índice liviano en memoria de inventario_general (marca, modelo, placa, serial, traslado)
+     * en una sola lectura secuencial, evitando escaneos repetidos y conflictos de collation en MySQL.
+     */
+    private function construirMapaInventarioLiviano(): array
+    {
+        $mapa = [];
+        $rows = DB::table('inventario_general')
+            ->select(['placa_id', 'serial', 'identificador_1', 'identificador_2', 'marca', 'modelo', 'num_traslado'])
+            ->orderBy('id', 'asc')
+            ->cursor();
+
+        foreach ($rows as $inv) {
+            foreach (['placa_id', 'serial', 'identificador_1', 'identificador_2'] as $campo) {
+                $val = strtoupper(trim((string) ($inv->$campo ?? '')));
+                if ($val !== '') {
+                    $mapa[$val] = $inv;
+                }
+            }
+        }
+
+        return $mapa;
+    }
+
+    private function buscarEnMapaInventario(array $mapa, array $valores): ?object
+    {
+        if (empty($mapa)) {
+            return null;
+        }
+        foreach ($valores as $val) {
+            $val = trim((string) $val);
+            if ($val === '') {
+                continue;
+            }
+            foreach ($this->expandirVariantesIdentificador($val) as $variante) {
+                $key = strtoupper($variante);
+                if (isset($mapa[$key])) {
+                    return $mapa[$key];
+                }
+            }
+        }
+        return null;
+    }
+
+    private function expandirVariantesIdentificador(string $valor): array
+    {
+        $valor = trim($valor);
+        if ($valor === '') {
+            return [];
+        }
+        $variantes = [$valor];
+        if (preg_match('/^B([0-9]+)$/i', $valor, $m)) {
+            $variantes[] = $m[1];
+            $variantes[] = 'BR' . $m[1];
+        } elseif (preg_match('/^BR([0-9]+)$/i', $valor, $m)) {
+            $variantes[] = $m[1];
+            $variantes[] = 'B' . $m[1];
+        } elseif (ctype_digit($valor)) {
+            $variantes[] = 'B' . $valor;
+            $variantes[] = 'BR' . $valor;
+        }
+        return array_values(array_unique($variantes));
+    }
+
+    private function formatearFechaCsv($fecha): string
+    {
+        if (empty($fecha)) {
+            return '';
+        }
+        try {
+            $carbon = ($fecha instanceof Carbon) ? $fecha->copy() : Carbon::parse((string) $fecha, 'America/Bogota');
+            return $carbon->setTimezone('America/Bogota')->format('d/m/Y H:i:s');
+        } catch (\Throwable $e) {
+            return (string) $fecha;
+        }
     }
 
     /**
@@ -512,7 +679,7 @@ class DashboardController extends Controller
      */
     private function formatearDetalleIntervencion(?string $rawIntervencion, ?string $origenPieza = null): array
     {
-        $raw = trim((string)$rawIntervencion);
+        $raw = trim((string) $rawIntervencion);
         if ($raw === '') {
             return [
                 'texto'      => '',
@@ -532,25 +699,18 @@ class DashboardController extends Controller
 
         if ($hasDisco && $hasRam && $hasPila) {
             $componente = 'Disco Duro / SSD, Memoria RAM y Pila de BIOS';
-            $accion = 'Cambio de ';
         } elseif ($hasDisco && $hasRam) {
             $componente = 'Disco Duro / SSD y Memoria RAM (Ambas cosas)';
-            $accion = 'Cambio de ';
         } elseif ($hasDisco && $hasPila) {
             $componente = 'Disco Duro / SSD y Pila de BIOS';
-            $accion = 'Cambio de ';
         } elseif ($hasRam && $hasPila) {
             $componente = 'Memoria RAM y Pila de BIOS';
-            $accion = 'Cambio de ';
         } elseif ($hasDisco) {
             $componente = 'Disco Duro / SSD';
-            $accion = 'Cambio de ';
         } elseif ($hasRam) {
             $componente = 'Memoria RAM';
-            $accion = 'Cambio de ';
         } elseif ($hasPila) {
             $componente = 'Pila de BIOS';
-            $accion = 'Cambio de ';
         } else {
             $limpio = str_replace([';', '|', '_'], ', ', $raw);
             $componente = trim(preg_replace('/\s+/', ' ', $limpio));
@@ -569,4 +729,3 @@ class DashboardController extends Controller
         ];
     }
 }
-

@@ -77,7 +77,25 @@ class MonitoresController extends Controller
             $data['da_video'] = $request->has('da_video') && $request->da_video ? true : false;
         }
 
-        MonitorRegistro::create($data);
+        // Completar placa desde inventario si solo se ingresó serial
+        if (empty($data['placa']) && !empty($data['serial'])) {
+            $inv = InventarioGeneral::buscarPorTermino($data['serial']);
+            if ($inv && !empty($inv->placa_id)) {
+                $data['placa'] = $inv->placa_id;
+            }
+        }
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($data) {
+            MonitorRegistro::create($data);
+
+            app(\App\Services\InventarioService::class)->marcarComoIntervenido(
+                (string) ($data['placa'] ?: $data['serial']),
+                'Monitores',
+                $data['nombre_analista'],
+                $data['numero_traslado'] ?? null,
+                $data['serial'] ?? null
+            );
+        });
 
         return redirect()->route('monitores.index')->with('success', 'Registro de monitor guardado correctamente.');
     }

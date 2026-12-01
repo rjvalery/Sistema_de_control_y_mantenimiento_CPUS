@@ -130,6 +130,8 @@ Esta documentación describe la estructura, trazabilidad y flujo operativo físi
 - **Acciones:** Incorpora el botón estelar para Exportar Bitácora.
 
 **2. Histórico, Trazabilidad y Exportaciones:**
+- **Historial por intervención:** La matriz une los registros originales de `equipos`, `soplado_registros` y `garantias_portatiles`. Cada evento conserva el analista y módulo de su bitácora, aunque después la máquina sea atendida por otra línea.
+- **Estado actual del inventario:** La tarjeta de inventario representa la atribución vigente en `inventario_general`; no sustituye ni modifica el historial de intervenciones.
 - **Exportación:** Posee capacidades de exportación a CSV de las bitácoras filtradas. El formato `.csv` generado cruza la maestra de inventario con las intervenciones técnicas e incluye columnas sólidas: ID/Radicado, Placa, Serial, Módulo Atendido, Marca, Modelo, Condición y Analista interviniente.
 
 **3. Flujo Operativo en Taller y Transición de Estados:**
