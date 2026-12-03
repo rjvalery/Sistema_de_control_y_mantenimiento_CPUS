@@ -28,7 +28,7 @@ class EquiposController extends Controller
         $datos = $this->obtenerDatosPaginados(
             Equipo::query(),
             $request,
-            ['placa_id', 'num_traslado', 'nombre_analista', 'estado_actual', 'tipo_gestion'],
+            ['placa_id', 'serial', 'num_traslado', 'nombre_analista', 'estado_actual', 'tipo_gestion', 'ubicacion_destino'],
             'fecha_creacion'
         );
 
@@ -41,13 +41,22 @@ class EquiposController extends Controller
             return redirect()->route('dashboard')->with('error', 'No tienes permisos para registrar nuevos diagnósticos de CPU.');
         }
 
-        $analistas = \App\Models\Usuario::where('rol', 'analista')->where('activo', true)->get();
+        $analistas = \App\Models\Usuario::where('rol', 'analista')
+            ->where('activo', true)
+            ->orderBy('nombre')
+            ->get();
         return view('equipos.create', compact('analistas'));
     }
 
     public function store(StoreEquipoRequest $request)
     {
         if (!auth()->user()->can('cpus.registrar') && !auth()->user()->hasRole('admin')) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'status' => 'error',
+                    'error'  => 'No tienes permisos para guardar diagnósticos de CPU.',
+                ], 403);
+            }
             return redirect()->route('dashboard')->with('error', 'No tienes permisos para guardar diagnósticos de CPU.');
         }
 
@@ -121,13 +130,20 @@ class EquiposController extends Controller
             });
 
             if ($request->ajax() || $request->wantsJson()) {
-                return response()->json(['message' => 'Guardado correctamente']);
+                return response()->json([
+                    'status'   => 'success',
+                    'message'  => 'Diagnóstico guardado correctamente',
+                    'placa_id' => $placaFinal,
+                ]);
             }
-            return redirect()->route('equipos.create')->with('msg', 'Guardado correctamente');
+            return redirect()->route('equipos.create')->with('msg', 'Diagnóstico guardado correctamente');
 
         } catch (Exception $e) {
             if ($request->ajax() || $request->wantsJson()) {
-                return response()->json(['error' => 'Error: ' . $e->getMessage()], 500);
+                return response()->json([
+                    'status' => 'error',
+                    'error'  => 'Error al guardar: ' . $e->getMessage(),
+                ], 500);
             }
             return back()->withInput()->with('error', 'Error al guardar: ' . $e->getMessage());
         }

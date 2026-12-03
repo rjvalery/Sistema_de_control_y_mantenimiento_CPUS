@@ -6,7 +6,7 @@
         <span id="foto_asterisco" class="{{ $required ? 'text-danger' : 'badge bg-secondary-subtle text-secondary fw-normal ms-1' }}">{{ $required ? '*' : '(Opcional)' }}</span>
     </label>
     
-    <div class="p-3 border rounded text-center bg-light" style="border-style: dashed !important; border-width: 2px !important; border-color: #0d6efd !important;">
+    <div id="zona_evidencia_drop" class="p-3 border rounded text-center bg-light" style="border-style: dashed !important; border-width: 2px !important; border-color: #0d6efd;">
         <!-- Input principal para validación del formulario -->
         <input type="file" name="{{ $name }}" id="foto_equipo" 
                style="position: absolute; opacity: 0; width: 0.1px; height: 0.1px; overflow: hidden;" 
@@ -60,5 +60,6 @@
                 </span>
             </div>
         </div>
+        <div id="evidencia_error" class="alert alert-danger py-2 px-3 mt-3 mb-0 small text-start d-none" role="alert"></div>
     </div>
 </div>

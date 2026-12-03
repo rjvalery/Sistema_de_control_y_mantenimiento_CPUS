@@ -1,108 +1,472 @@
 let fotoOptimBlob = null;
 let optimizacionPromesa = null;
+let previewObjectUrl = null;
+let busquedaAbortController = null;
+let registrosSesion = 0;
+let enfocarPlacaAlCerrarModal = false;
+
+const AUX_INTERVENCION_NAMES = [
+    'aux_disco_cap',
+    'aux_disco_cond',
+    'aux_ram_cap',
+    'aux_ram_cond',
+    'aux_pila_cond'
+];
 
 function escapeHtml(str) {
-    if (!str) return '';
-    return String(str).replace(/[&<>"']/g, function(m) {
-        return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'}[m];
+    if (str === null || str === undefined) return '';
+    return String(str).replace(/[&<>"']/g, function (m) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m];
     });
 }
 
-function mostrarModal(icono, titulo, mensaje) {
+function obtenerTimestampActual() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function obtenerValorRadio(name) {
+    const checked = document.querySelector(`input[type="radio"][name="${name}"]:checked`);
+    return checked ? checked.value : '';
+}
+
+function seleccionarRadio(name, valor) {
+    const radios = document.querySelectorAll(`input[type="radio"][name="${name}"]`);
+    radios.forEach(r => {
+        r.checked = Boolean(valor && r.value === valor);
+    });
+    limpiarErrorGrupo(name);
+}
+
+function mostrarModal(icono, titulo, mensaje, esExito = false) {
+    const modalEl = document.getElementById('modalEmergente');
     const elIcono = document.getElementById('modalIcono');
     const elTitulo = document.getElementById('modalTitulo');
     const elMensaje = document.getElementById('modalMensaje');
+    const accionesExito = document.getElementById('modalAccionesExito');
+    const accionesError = document.getElementById('modalAccionesError');
+
     if (elIcono) elIcono.innerHTML = icono;
     if (elTitulo) elTitulo.innerText = titulo;
     if (elMensaje) elMensaje.innerText = mensaje;
-    new bootstrap.Modal(document.getElementById('modalEmergente')).show();
-}
 
-function evaluarEstado(estado) {
-    const secGarantia = document.getElementById('seccion_garantia');
-    const secFoto = document.getElementById('seccion_evidencia_foto');
-    const principal = document.getElementById('foto_equipo');
+    if (accionesExito && accionesError) {
+        accionesExito.classList.toggle('d-none', !esExito);
+        accionesError.classList.toggle('d-none', esExito);
+    }
 
-    if (estado === 'Garantia') {
-        if (secGarantia) secGarantia.classList.remove('d-none');
-        // Solo eliminar / ocultar el botón de foto cuando se esté seleccionando garantía
-        if (secFoto) secFoto.classList.add('d-none');
-        if (principal) {
-            principal.required = false;
-            principal.value = '';
-        }
-        fotoOptimBlob = null;
-        limpiarPrevisualizacion();
-    } else {
-        if (secGarantia) secGarantia.classList.add('d-none');
-        // Mostrar el botón de foto para los demás estados del diagnóstico
-        if (secFoto) secFoto.classList.remove('d-none');
-        evaluarGestion();
+    enfocarPlacaAlCerrarModal = Boolean(esExito);
+
+    if (modalEl) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
     }
 }
 
-function evaluarGestion() {
-    const selector = document.getElementById('tipo_gestion');
-    if (!selector) return;
+function ocultarResumenErrores() {
+    const cont = document.getElementById('erroresValidacionContainer');
+    const lista = document.getElementById('listaErroresValidacion');
+    if (cont) cont.classList.add('d-none');
+    if (lista) lista.innerHTML = '';
+}
 
-    const valor = selector.value;
-    const secciones = ['seccion_diagnostico_campos', 'seccion_intervencion', 'seccion_novedad', 'seccion_baja', 'seccion_it'];
-    
-    secciones.forEach(id => {
+function limpiarErrorGrupo(nombreGrupo) {
+    if (!nombreGrupo) return;
+    const grupo = document.querySelector(`[data-error-group="${nombreGrupo}"]`);
+    if (!grupo) return;
+    grupo.classList.remove('grupo-invalido');
+    const siguiente = grupo.nextElementSibling;
+    if (siguiente && siguiente.classList.contains('js-error-validacion')) {
+        siguiente.remove();
+    }
+}
+
+function limpiarErrorCampo(campo) {
+    if (!campo) return;
+
+    if (campo.name) {
+        limpiarErrorGrupo(campo.name);
+        if (AUX_INTERVENCION_NAMES.includes(campo.name)) {
+            limpiarErrorGrupo('origen_pieza');
+            limpiarErrorGrupo('que_va_intervenir');
+        }
+    }
+    if (campo.id && campo.id.startsWith('chk_pieza_')) {
+        limpiarErrorGrupo('que_va_intervenir');
+        limpiarErrorGrupo('origen_pieza');
+    }
+
+    campo.classList.remove('is-invalid');
+    const contenedor = campo.closest('.input-group') ? campo.closest('.input-group').parentElement : campo.parentElement;
+    if (contenedor) {
+        contenedor.querySelectorAll('.js-error-validacion').forEach(el => el.remove());
+    }
+}
+
+function limpiarErrorEvidencia() {
+    const zona = document.getElementById('zona_evidencia_drop');
+    const err = document.getElementById('evidencia_error');
+    if (zona) zona.classList.remove('border-danger');
+    if (err) {
+        err.textContent = '';
+        err.classList.add('d-none');
+    }
+}
+
+function mostrarErrorEvidencia(mensaje) {
+    const zona = document.getElementById('zona_evidencia_drop');
+    const err = document.getElementById('evidencia_error');
+    if (zona) zona.classList.add('border-danger');
+    if (err) {
+        err.innerHTML = `<i class="fa-solid fa-circle-exclamation me-1"></i>${escapeHtml(mensaje)}`;
+        err.classList.remove('d-none');
+    }
+}
+
+function limpiarErroresValidacion() {
+    const form = document.getElementById('formGarantias');
+    if (form) {
+        form.querySelectorAll('.is-invalid').forEach(el => el.classList.remove('is-invalid'));
+        form.querySelectorAll('.grupo-invalido').forEach(el => el.classList.remove('grupo-invalido'));
+        form.querySelectorAll('.js-error-validacion').forEach(el => el.remove());
+    }
+    limpiarErrorEvidencia();
+    ocultarResumenErrores();
+}
+
+function mostrarErroresValidacion(errorsObj, mensajeGeneral) {
+    limpiarErroresValidacion();
+
+    const cont = document.getElementById('erroresValidacionContainer');
+    const lista = document.getElementById('listaErroresValidacion');
+    const form = document.getElementById('formGarantias');
+    let primerElementoInvalido = null;
+
+    const entradas = (errorsObj && typeof errorsObj === 'object') ? Object.entries(errorsObj) : [];
+
+    if (entradas.length > 0 && lista) {
+        entradas.forEach(([campoNombre, mensajes]) => {
+            const listaMsgs = Array.isArray(mensajes) ? mensajes : [String(mensajes)];
+            listaMsgs.forEach(msg => {
+                const li = document.createElement('li');
+                li.textContent = msg;
+                lista.appendChild(li);
+            });
+
+            if (['evidencia', 'foto_equipo', 'foto', 'foto_ruta'].includes(campoNombre)) {
+                mostrarErrorEvidencia(listaMsgs[0]);
+                if (!primerElementoInvalido) {
+                    primerElementoInvalido = document.getElementById('zona_evidencia_drop');
+                }
+                return;
+            }
+
+            const nombreNormalizado = campoNombre === 'placa' ? 'placa_id' : campoNombre;
+            const grupo = form ? form.querySelector(`[data-error-group="${nombreNormalizado}"]`) : null;
+
+            if (grupo) {
+                grupo.classList.add('grupo-invalido');
+                const feedback = document.createElement('div');
+                feedback.className = 'invalid-feedback d-block js-error-validacion mt-1';
+                feedback.textContent = listaMsgs[0];
+                grupo.insertAdjacentElement('afterend', feedback);
+                if (!primerElementoInvalido) {
+                    primerElementoInvalido = grupo;
+                }
+                return;
+            }
+
+            const input = form ? (form.querySelector(`[name="${nombreNormalizado}"]`) || document.getElementById(nombreNormalizado)) : null;
+
+            if (input && input.type !== 'hidden' && input.type !== 'radio') {
+                input.classList.add('is-invalid');
+                const feedback = document.createElement('div');
+                feedback.className = 'invalid-feedback d-block js-error-validacion';
+                feedback.textContent = listaMsgs[0];
+
+                const inputGroup = input.closest('.input-group');
+                if (inputGroup) {
+                    inputGroup.insertAdjacentElement('afterend', feedback);
+                } else {
+                    input.insertAdjacentElement('afterend', feedback);
+                }
+
+                if (!primerElementoInvalido) {
+                    primerElementoInvalido = input;
+                }
+            }
+        });
+    } else if (lista) {
+        const li = document.createElement('li');
+        li.textContent = mensajeGeneral || 'Verifica los campos marcados e intenta nuevamente.';
+        lista.appendChild(li);
+    }
+
+    if (cont) cont.classList.remove('d-none');
+
+    const objetivoScroll = primerElementoInvalido || cont;
+    if (objetivoScroll && typeof objetivoScroll.scrollIntoView === 'function') {
+        objetivoScroll.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (primerElementoInvalido && typeof primerElementoInvalido.focus === 'function' && primerElementoInvalido.tabIndex >= 0) {
+        primerElementoInvalido.focus({ preventScroll: true });
+    }
+}
+
+function configurarSubpanelPieza(subpanelId, activo) {
+    const panel = document.getElementById(subpanelId);
+    if (!panel) return;
+    panel.classList.toggle('d-none', !activo);
+    panel.querySelectorAll('input[type="radio"]').forEach(radio => {
+        radio.disabled = !activo;
+        if (!activo) {
+            radio.checked = false;
+        }
+    });
+}
+
+function actualizarSubpanelesIntervencion() {
+    const chkDisco = document.getElementById('chk_pieza_disco');
+    const chkRam   = document.getElementById('chk_pieza_ram');
+    const chkPila  = document.getElementById('chk_pieza_pila');
+
+    configurarSubpanelPieza('subpanel_disco', Boolean(chkDisco && chkDisco.checked));
+    configurarSubpanelPieza('subpanel_ram',   Boolean(chkRam && chkRam.checked));
+    configurarSubpanelPieza('subpanel_pila',  Boolean(chkPila && chkPila.checked));
+
+    limpiarErrorGrupo('que_va_intervenir');
+    limpiarErrorGrupo('origen_pieza');
+    serializarIntervencion();
+}
+
+function serializarIntervencion() {
+    const hiddenPiezas = document.getElementById('que_va_intervenir');
+    const hiddenOrigen = document.getElementById('origen_pieza');
+    const resumenBox   = document.getElementById('resumen_intervencion_live');
+    const txtPiezas    = document.getElementById('txt_resumen_piezas');
+    const badgeOrigen  = document.getElementById('badge_resumen_origen');
+
+    const chkDisco = document.getElementById('chk_pieza_disco');
+    const chkRam   = document.getElementById('chk_pieza_ram');
+    const chkPila  = document.getElementById('chk_pieza_pila');
+
+    const partes = [];
+    const condiciones = new Set();
+
+    if (chkDisco && chkDisco.checked) {
+        const cap = obtenerValorRadio('aux_disco_cap');
+        const cond = obtenerValorRadio('aux_disco_cond');
+        if (cond) condiciones.add(cond);
+        const detalle = [cap, cond].filter(Boolean).join(' - ');
+        partes.push(detalle ? `Disco (${detalle})` : 'Disco');
+    }
+
+    if (chkRam && chkRam.checked) {
+        const cap = obtenerValorRadio('aux_ram_cap');
+        const cond = obtenerValorRadio('aux_ram_cond');
+        if (cond) condiciones.add(cond);
+        const detalle = [cap, cond].filter(Boolean).join(' - ');
+        partes.push(detalle ? `RAM (${detalle})` : 'RAM');
+    }
+
+    if (chkPila && chkPila.checked) {
+        const cond = obtenerValorRadio('aux_pila_cond');
+        if (cond) condiciones.add(cond);
+        partes.push(cond ? `Pila de BIOS (${cond})` : 'Pila de BIOS');
+    }
+
+    const valorPiezas = partes.join(';');
+    let valorOrigen = '';
+    if (condiciones.size === 1) {
+        valorOrigen = Array.from(condiciones)[0];
+    } else if (condiciones.size > 1) {
+        valorOrigen = 'Mixto';
+    }
+
+    if (hiddenPiezas) hiddenPiezas.value = valorPiezas;
+    if (hiddenOrigen) hiddenOrigen.value = valorOrigen;
+
+    if (resumenBox && txtPiezas && badgeOrigen) {
+        if (partes.length > 0) {
+            resumenBox.classList.remove('d-none');
+            txtPiezas.textContent = partes.join(' · ');
+            if (valorOrigen) {
+                badgeOrigen.textContent = `Condición: ${valorOrigen}`;
+                badgeOrigen.className = 'badge bg-success-subtle text-success border border-success-subtle';
+            } else {
+                badgeOrigen.textContent = 'Falta condición (Nueva / Reacondicionada)';
+                badgeOrigen.className = 'badge bg-warning-subtle text-dark border border-warning-subtle';
+            }
+        } else {
+            resumenBox.classList.add('d-none');
+            txtPiezas.textContent = '';
+            badgeOrigen.textContent = '';
+        }
+    }
+}
+
+function limpiarSeccionIntervencion() {
+    ['chk_pieza_disco', 'chk_pieza_ram', 'chk_pieza_pila'].forEach(id => {
+        const chk = document.getElementById(id);
+        if (chk) chk.checked = false;
+    });
+    configurarSubpanelPieza('subpanel_disco', false);
+    configurarSubpanelPieza('subpanel_ram', false);
+    configurarSubpanelPieza('subpanel_pila', false);
+
+    const hiddenPiezas = document.getElementById('que_va_intervenir');
+    const hiddenOrigen = document.getElementById('origen_pieza');
+    if (hiddenPiezas) {
+        hiddenPiezas.value = '';
+        hiddenPiezas.disabled = true;
+    }
+    if (hiddenOrigen) {
+        hiddenOrigen.value = '';
+        hiddenOrigen.disabled = true;
+    }
+
+    const resumenBox = document.getElementById('resumen_intervencion_live');
+    if (resumenBox) resumenBox.classList.add('d-none');
+    limpiarErrorGrupo('que_va_intervenir');
+    limpiarErrorGrupo('origen_pieza');
+}
+
+function configurarPanelTextarea(sectionId, textareaId, visible) {
+    const sec = document.getElementById(sectionId);
+    const ta  = document.getElementById(textareaId);
+    if (sec) sec.classList.toggle('d-none', !visible);
+    if (ta) {
+        ta.disabled = !visible;
+        if (!visible) {
+            ta.value = '';
+            limpiarErrorCampo(ta);
+        }
+    }
+}
+
+function configurarPanelBaja(visible) {
+    const sec = document.getElementById('seccion_baja');
+    if (sec) sec.classList.toggle('d-none', !visible);
+    document.querySelectorAll('input[type="radio"][name="motivo_baja"]').forEach(r => {
+        r.disabled = !visible;
+        if (!visible) r.checked = false;
+    });
+    if (!visible) limpiarErrorGrupo('motivo_baja');
+}
+
+function actualizarVisibilidadBloqueTecnico() {
+    const bloque = document.getElementById('bloque_detalle_tecnico');
+    if (!bloque) return;
+
+    const secciones = ['seccion_garantia', 'seccion_intervencion', 'seccion_novedad', 'seccion_baja', 'seccion_it'];
+    const hayActiva = secciones.some(id => {
         const el = document.getElementById(id);
-        if (el) el.classList.add('d-none');
+        return el && !el.classList.contains('d-none');
     });
 
+    bloque.classList.toggle('d-none', !hayActiva);
+}
+
+function actualizarEstadoEvidencia() {
+    const tipoGestion = obtenerValorRadio('tipo_gestion');
+    const estadoAct   = obtenerValorRadio('estado_actual');
+    const secFoto     = document.getElementById('seccion_evidencia_foto');
     const fotoPrincipal = document.getElementById('foto_equipo');
     const fotoAsterisco = document.getElementById('foto_asterisco');
     const uploadLabel   = document.getElementById('upload-label');
-    const estadoAct     = document.getElementById('estado_actual');
-    const esGarantia    = (estadoAct && estadoAct.value === 'Garantia');
-    const secFoto       = document.getElementById('seccion_evidencia_foto');
 
-    if (valor === 'Intervencion') {
-        const seccion_intervencion = document.getElementById('seccion_intervencion');
-        if(seccion_intervencion) seccion_intervencion.classList.remove('d-none');
-    } else if (valor === 'Novedad') {
-        const seccion_novedad = document.getElementById('seccion_novedad');
-        if(seccion_novedad) seccion_novedad.classList.remove('d-none');
-    } else if (valor === 'Baja') {
-        const seccion_baja = document.getElementById('seccion_baja');
-        if(seccion_baja) seccion_baja.classList.remove('d-none');
-    } else if (valor === 'IT') {
-        const seccion_it = document.getElementById('seccion_it');
-        if(seccion_it) seccion_it.classList.remove('d-none');
-    } else if (valor === 'Diagnostico') {
-        const seccion_diagnostico_campos = document.getElementById('seccion_diagnostico_campos');
-        if(seccion_diagnostico_campos) seccion_diagnostico_campos.classList.remove('d-none');
-    }
+    const esGarantia = estadoAct === 'Garantia';
+    const esBaja     = tipoGestion === 'Baja';
+
+    if (fotoPrincipal) fotoPrincipal.required = false;
 
     if (esGarantia) {
         if (secFoto) secFoto.classList.add('d-none');
-        if (fotoPrincipal) fotoPrincipal.required = false;
+        limpiarErrorEvidencia();
+        return;
+    }
+
+    if (secFoto) secFoto.classList.remove('d-none');
+
+    if (esBaja) {
+        if (fotoAsterisco) {
+            fotoAsterisco.className = 'badge bg-secondary-subtle text-secondary fw-normal ms-1';
+            fotoAsterisco.textContent = '(Opcional)';
+        }
+        if (uploadLabel && !fotoOptimBlob) {
+            uploadLabel.textContent = 'Para equipos en baja la fotografía es opcional.';
+        }
+        limpiarErrorEvidencia();
     } else {
-        if (secFoto) secFoto.classList.remove('d-none');
-        if (valor === 'Baja') {
-            if (fotoPrincipal) fotoPrincipal.required = false;
-            if (fotoAsterisco) fotoAsterisco.innerHTML = '<span class="badge bg-secondary-subtle text-secondary fw-normal ms-1">(Opcional)</span>';
-            if (uploadLabel) uploadLabel.textContent = 'Para equipos en baja la foto es opcional.';
-        } else {
-            if (fotoPrincipal) fotoPrincipal.required = !fotoOptimBlob;
-            if (fotoAsterisco) fotoAsterisco.innerHTML = '<span class="text-danger">*</span>';
-            if (uploadLabel && !fotoOptimBlob) uploadLabel.textContent = 'Toma la foto directamente con la cámara o selecciónala de la galería.';
+        if (fotoAsterisco) {
+            fotoAsterisco.className = 'text-danger';
+            fotoAsterisco.textContent = '*';
+        }
+        if (uploadLabel && !fotoOptimBlob) {
+            uploadLabel.textContent = 'Toma la foto directamente con la cámara o selecciónala de la galería.';
         }
     }
 }
 
-function evaluarIntervencion(valor) {
-    // Ya no se requiere desglose técnico por componente (RAM/Disco)
+function evaluarEstado(estado, esCambioUsuario = true) {
+    const esGarantia = estado === 'Garantia';
+
+    configurarPanelTextarea('seccion_garantia', 'solucion_garantias', esGarantia);
+    limpiarErrorGrupo('estado_actual');
+
+    if (esGarantia) {
+        if (esCambioUsuario) {
+            seleccionarRadio('ubicacion_destino', 'Sala Garantias');
+        }
+        limpiarPrevisualizacion();
+    }
+
+    actualizarVisibilidadBloqueTecnico();
+    actualizarEstadoEvidencia();
+}
+
+function evaluarGestion(esCambioUsuario = true) {
+    const valor = obtenerValorRadio('tipo_gestion');
+    limpiarErrorGrupo('tipo_gestion');
+
+    // Intervención
+    const secIntervencion = document.getElementById('seccion_intervencion');
+    const esIntervencion = valor === 'Intervencion';
+    if (secIntervencion) secIntervencion.classList.toggle('d-none', !esIntervencion);
+
+    if (esIntervencion) {
+        const hiddenPiezas = document.getElementById('que_va_intervenir');
+        const hiddenOrigen = document.getElementById('origen_pieza');
+        if (hiddenPiezas) hiddenPiezas.disabled = false;
+        if (hiddenOrigen) hiddenOrigen.disabled = false;
+        actualizarSubpanelesIntervencion();
+    } else {
+        limpiarSeccionIntervencion();
+    }
+
+    // Novedad, Baja, IT
+    configurarPanelTextarea('seccion_novedad', 'descripcion_novedad', valor === 'Novedad');
+    configurarPanelBaja(valor === 'Baja');
+    configurarPanelTextarea('seccion_it', 'novedad_it', valor === 'IT');
+
+    // Autosugerencias editables para Baja
+    if (esCambioUsuario && valor === 'Baja') {
+        seleccionarRadio('estado_actual', 'Baja');
+        evaluarEstado('Baja', false);
+        seleccionarRadio('ubicacion_destino', 'Sala Bajas');
+    }
+
+    actualizarVisibilidadBloqueTecnico();
+    actualizarEstadoEvidencia();
 }
 
 function manejarSeleccionFoto(input) {
-    if (!input.files || !input.files[0]) return;
+    if (!input || !input.files || !input.files[0]) return;
     const file = input.files[0];
     const principal = document.getElementById('foto_equipo');
-    
+
+    limpiarErrorEvidencia();
+
     if (principal) {
         principal.required = false;
         try {
@@ -113,8 +477,50 @@ function manejarSeleccionFoto(input) {
             }
         } catch (e) {}
     }
+
     optimizarImagen(file);
     input.value = '';
+}
+
+function optimizarConElementoImage(file, maxDim) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        const tempUrl = URL.createObjectURL(file);
+
+        img.onload = () => {
+            try {
+                let width = img.naturalWidth || img.width;
+                let height = img.naturalHeight || img.height;
+                if (width > maxDim || height > maxDim) {
+                    const ratio = Math.min(maxDim / width, maxDim / height);
+                    width = Math.round(width * ratio);
+                    height = Math.round(height * ratio);
+                }
+
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, width, height);
+                URL.revokeObjectURL(tempUrl);
+
+                canvas.toBlob((blob) => {
+                    if (blob) resolve(blob);
+                    else reject(new Error('toBlob vacío'));
+                }, 'image/jpeg', 0.65);
+            } catch (err) {
+                URL.revokeObjectURL(tempUrl);
+                reject(err);
+            }
+        };
+
+        img.onerror = (err) => {
+            URL.revokeObjectURL(tempUrl);
+            reject(err);
+        };
+
+        img.src = tempUrl;
+    });
 }
 
 function optimizarImagen(file) {
@@ -122,103 +528,244 @@ function optimizarImagen(file) {
     const preview = document.getElementById('preview');
     const uploadLabel = document.getElementById('upload-label');
 
-    if (!file) { fotoOptimBlob = null; optimizacionPromesa = null; return; }
+    if (!file) {
+        fotoOptimBlob = null;
+        optimizacionPromesa = null;
+        return;
+    }
 
-    const instantUrl = URL.createObjectURL(file);
-    if (preview) preview.src = instantUrl;
+    if (previewObjectUrl) {
+        URL.revokeObjectURL(previewObjectUrl);
+        previewObjectUrl = null;
+    }
+
+    previewObjectUrl = URL.createObjectURL(file);
+    if (preview) preview.src = previewObjectUrl;
     if (previewContainer) previewContainer.classList.remove('d-none');
-    if (uploadLabel) uploadLabel.innerHTML = '<span class="spinner-border spinner-border-sm text-primary me-1"></span> Optimizando peso...';
+    if (uploadLabel) uploadLabel.innerHTML = '<span class="spinner-border spinner-border-sm text-primary me-1"></span> Optimizando imagen...';
 
     optimizacionPromesa = (async () => {
-        try {
-            const maxDim = 1000;
-            let canvas = document.createElement('canvas');
-            let ctx = canvas.getContext('2d');
-            let procesado = false;
+        const maxDim = 1000;
+        let blobFinal = null;
 
+        try {
             if ('createImageBitmap' in window) {
                 try {
                     const bitmap = await createImageBitmap(file, { resizeWidth: maxDim, resizeQuality: 'medium' });
-                    canvas.width = bitmap.width; canvas.height = bitmap.height;
+                    const canvas = document.createElement('canvas');
+                    canvas.width = bitmap.width;
+                    canvas.height = bitmap.height;
+                    const ctx = canvas.getContext('2d');
                     ctx.drawImage(bitmap, 0, 0);
-                    bitmap.close(); procesado = true;
-                } catch (e) { }
+                    bitmap.close();
+                    blobFinal = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.65));
+                } catch (e) {
+                    blobFinal = null;
+                }
             }
-            
-            const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.65));
-            if (blob && procesado) {
-                fotoOptimBlob = blob;
-                if (uploadLabel) uploadLabel.innerHTML = `<i class="fa-solid fa-circle-check text-success me-1"></i> Foto lista (${(blob.size / 1024).toFixed(0)} KB)`;
+
+            if (!blobFinal) {
+                try {
+                    blobFinal = await optimizarConElementoImage(file, maxDim);
+                } catch (e) {
+                    blobFinal = null;
+                }
+            }
+
+            if (blobFinal) {
+                fotoOptimBlob = blobFinal;
+                if (uploadLabel) {
+                    uploadLabel.innerHTML = `<i class="fa-solid fa-circle-check text-success me-1"></i> Foto lista (${(blobFinal.size / 1024).toFixed(0)} KB)`;
+                }
             } else {
                 fotoOptimBlob = file;
-                if (uploadLabel) uploadLabel.innerHTML = '<i class="fa-solid fa-circle-check text-success me-1"></i> Foto cargada original.';
+                if (uploadLabel) {
+                    uploadLabel.innerHTML = '<i class="fa-solid fa-circle-check text-success me-1"></i> Foto cargada (original).';
+                }
             }
         } catch (err) {
             fotoOptimBlob = file;
+            if (uploadLabel) {
+                uploadLabel.innerHTML = '<i class="fa-solid fa-circle-check text-success me-1"></i> Foto cargada (original).';
+            }
         }
+
         return fotoOptimBlob;
     })();
 }
 
 function limpiarPrevisualizacion() {
-    fotoOptimBlob = null; optimizacionPromesa = null;
+    fotoOptimBlob = null;
+    optimizacionPromesa = null;
+
+    if (previewObjectUrl) {
+        URL.revokeObjectURL(previewObjectUrl);
+        previewObjectUrl = null;
+    }
+
     const cam = document.getElementById('foto_camara_diagnostico');
     const gal = document.getElementById('foto_galeria_diagnostico');
     const res = document.getElementById('foto_respaldo_diagnostico');
     const pri = document.getElementById('foto_equipo');
     const prv = document.getElementById('preview');
     const con = document.getElementById('preview-container');
-    const lbl = document.getElementById('upload-label');
 
     if (cam) cam.value = '';
     if (gal) gal.value = '';
     if (res) res.value = '';
-    if (pri) pri.value = '';
+    if (pri) {
+        pri.value = '';
+        pri.required = false;
+    }
     if (prv) prv.src = '#';
     if (con) con.classList.add('d-none');
-    if (lbl) lbl.textContent = 'Toma la foto directamente con la cámara o selecciónala de la galería.';
-    
-    const estadoAct = document.getElementById('estado_actual');
-    const esGarantia = (estadoAct && estadoAct.value === 'Garantia');
-    const tipoGestionEl = document.getElementById('tipo_gestion');
-    if (!esGarantia && tipoGestionEl && tipoGestionEl.value !== 'Baja' && pri) {
-        pri.required = true;
+
+    actualizarEstadoEvidencia();
+}
+
+function reiniciarFormularioOperativo(limpiarTodo = false) {
+    const form = document.getElementById('formGarantias');
+    if (!form) return;
+
+    const analistaEl = document.getElementById('nombre_analista');
+    const analistaPrevio = (!limpiarTodo && analistaEl && analistaEl.tagName === 'SELECT') ? analistaEl.value : null;
+
+    const inputTraslado = document.getElementById('num_traslado');
+    const trasladoPrevio = (!limpiarTodo && inputTraslado) ? inputTraslado.value.trim() : '';
+
+    form.reset();
+
+    if (analistaPrevio && analistaEl && analistaEl.tagName === 'SELECT') {
+        analistaEl.value = analistaPrevio;
     }
+
+    if (inputTraslado) {
+        inputTraslado.value = limpiarTodo ? '' : trasladoPrevio;
+        inputTraslado.dataset.manual = 'false';
+        inputTraslado.dataset.autofilled = 'false';
+        inputTraslado.classList.remove('is-valid');
+    }
+
+    const tsEl = document.getElementById('timestamp_registro');
+    if (tsEl) tsEl.value = obtenerTimestampActual();
+
+    const serialEl = document.getElementById('serial');
+    if (serialEl) serialEl.value = '';
+
+    const feedbackDiv = document.getElementById('inventario_feedback');
+    if (feedbackDiv) feedbackDiv.innerHTML = '';
+
+    limpiarErroresValidacion();
+    limpiarPrevisualizacion();
+    limpiarSeccionIntervencion();
+    evaluarGestion(false);
+    evaluarEstado('', false);
+
+    if (limpiarTodo) {
+        const placaInput = document.getElementById('placa_id');
+        if (placaInput) placaInput.focus();
+    }
+}
+
+function validarFormularioCliente() {
+    const errores = {};
+    const agregar = (campo, msg) => {
+        if (!errores[campo]) errores[campo] = [];
+        errores[campo].push(msg);
+    };
+
+    const analista = document.getElementById('nombre_analista');
+    const traslado = document.getElementById('num_traslado');
+    const placa = document.getElementById('placa_id');
+
+    if (!analista || !analista.value.trim()) agregar('nombre_analista', 'Debes indicar el nombre del analista.');
+    if (!traslado || !traslado.value.trim()) agregar('num_traslado', 'Debes ingresar el número de traslado.');
+    if (!placa || placa.value.trim().length < 2) agregar('placa_id', 'Ingresa la Placa ID o Serial del equipo (mínimo 2 caracteres).');
+
+    const tipoGestion = obtenerValorRadio('tipo_gestion');
+    const energiza    = obtenerValorRadio('energiza');
+    const daVideo     = obtenerValorRadio('da_video');
+    const estadoAct   = obtenerValorRadio('estado_actual');
+    const destino     = obtenerValorRadio('ubicacion_destino');
+
+    if (!tipoGestion) agregar('tipo_gestion', 'Selecciona el tipo de gestión.');
+    if (!energiza)    agregar('energiza', 'Indica si el equipo energiza.');
+    if (!daVideo)     agregar('da_video', 'Indica si el equipo da video.');
+    if (!estadoAct)   agregar('estado_actual', 'Selecciona el estado actual del equipo.');
+    if (!destino)     agregar('ubicacion_destino', 'Selecciona la ubicación destino.');
+
+    if (tipoGestion === 'Intervencion') {
+        serializarIntervencion();
+        const chkDisco = document.getElementById('chk_pieza_disco');
+        const chkRam   = document.getElementById('chk_pieza_ram');
+        const chkPila  = document.getElementById('chk_pieza_pila');
+        const piezasMarcadas = [];
+        if (chkDisco && chkDisco.checked) piezasMarcadas.push({ nombre: 'Disco', cond: obtenerValorRadio('aux_disco_cond') });
+        if (chkRam && chkRam.checked)     piezasMarcadas.push({ nombre: 'Memoria RAM', cond: obtenerValorRadio('aux_ram_cond') });
+        if (chkPila && chkPila.checked)   piezasMarcadas.push({ nombre: 'Pila de BIOS', cond: obtenerValorRadio('aux_pila_cond') });
+
+        if (piezasMarcadas.length === 0) {
+            agregar('que_va_intervenir', 'Selecciona al menos una pieza a intervenir (Disco, Memoria RAM o Pila de BIOS).');
+        } else {
+            const faltantes = piezasMarcadas.filter(p => !p.cond).map(p => p.nombre);
+            if (faltantes.length > 0) {
+                agregar('origen_pieza', `Selecciona la condición (Nueva o Reacondicionada) para: ${faltantes.join(', ')}.`);
+            }
+        }
+    } else if (tipoGestion === 'Novedad') {
+        const desc = document.getElementById('descripcion_novedad');
+        if (!desc || !desc.value.trim()) agregar('descripcion_novedad', 'Debes describir la novedad del equipo.');
+    } else if (tipoGestion === 'Baja') {
+        if (!obtenerValorRadio('motivo_baja')) agregar('motivo_baja', 'Debes seleccionar el motivo de baja del equipo.');
+    } else if (tipoGestion === 'IT') {
+        const novIt = document.getElementById('novedad_it');
+        if (!novIt || !novIt.value.trim()) agregar('novedad_it', 'Debes escribir el detalle de la gestión IT.');
+    }
+
+    const esGarantia = estadoAct === 'Garantia';
+    const requiereFoto = !esGarantia && tipoGestion !== 'Baja';
+    const principal = document.getElementById('foto_equipo');
+    const tieneFoto = Boolean(fotoOptimBlob || (principal && principal.files && principal.files.length > 0));
+
+    if (requiereFoto && !tieneFoto) {
+        agregar('evidencia', 'Debes capturar o seleccionar una fotografía como evidencia antes de guardar.');
+    }
+
+    return errores;
 }
 
 async function enviarFormulario() {
     const form = document.getElementById('formGarantias');
-    const tipoGestionEl2 = document.getElementById('tipo_gestion');
-    const tipoGestion = tipoGestionEl2 ? tipoGestionEl2.value : '';
-    const principal = document.getElementById('foto_equipo');
-    const estadoAct = document.getElementById('estado_actual');
-    const esGarantia = (estadoAct && estadoAct.value === 'Garantia');
+    if (!form) return;
 
-    if (esGarantia || tipoGestion === 'Baja') {
-        if (principal) principal.required = false;
-    } else {
-        if (principal && !fotoOptimBlob && (!principal.files || !principal.files[0])) {
-            principal.required = true;
-        }
-    }
+    limpiarErroresValidacion();
 
-    if (!form.checkValidity()) { 
-        form.reportValidity(); 
-        return; 
+    const erroresCliente = validarFormularioCliente();
+    if (Object.keys(erroresCliente).length > 0) {
+        mostrarErroresValidacion(erroresCliente);
+        return;
     }
 
     const btnSubmit = document.getElementById('btnGuardar');
-    btnSubmit.disabled = true;
-    btnSubmit.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i> Guardando...';
+    if (btnSubmit) {
+        btnSubmit.disabled = true;
+        btnSubmit.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-2"></i>Guardando...';
+    }
 
-    if (optimizacionPromesa) { 
-        try { await optimizacionPromesa; } catch (e) {} 
+    if (optimizacionPromesa) {
+        try { await optimizacionPromesa; } catch (e) {}
+    }
+
+    const tsEl = document.getElementById('timestamp_registro');
+    if (tsEl && !tsEl.value) {
+        tsEl.value = obtenerTimestampActual();
     }
 
     const placaInputEl = document.getElementById('placa_id');
     const placaVal = (placaInputEl && placaInputEl.value) ? placaInputEl.value.trim() : '';
     const inputSerialEl = document.getElementById('serial');
     const serialVal = (inputSerialEl && inputSerialEl.value) ? inputSerialEl.value.trim() : '';
+    const esGarantia = obtenerValorRadio('estado_actual') === 'Garantia';
 
     const construirFormData = () => {
         const formData = new FormData(form);
@@ -227,6 +774,9 @@ async function enviarFormulario() {
         if (serialVal) {
             formData.set('serial', serialVal);
         }
+
+        // Limpiar controles auxiliares de sub-paneles de intervención
+        AUX_INTERVENCION_NAMES.forEach(aux => formData.delete(aux));
 
         if (esGarantia) {
             formData.delete('evidencia');
@@ -242,43 +792,215 @@ async function enviarFormulario() {
     };
 
     try {
-        const { data } = await window.CsrfHelper.postConReintentoCsrf(
+        const { response, data } = await window.CsrfHelper.postConReintentoCsrf(
             window.AppUrls.guardarEquipo,
             construirFormData,
             {
                 form: form,
                 refreshUrl: window.AppUrls.refreshCsrf,
                 onReintento: () => {
-                    btnSubmit.innerHTML = '<i class="fa-solid fa-rotate fa-spin me-1"></i> Sincronizando sesión...';
+                    if (btnSubmit) {
+                        btnSubmit.innerHTML = '<i class="fa-solid fa-rotate fa-spin me-2"></i>Sincronizando sesión...';
+                    }
                 }
             }
         );
 
-        if (data.message && !data.error) {
-            mostrarModal('<i class="fa-solid fa-circle-check text-success"></i>', '¡Guardado con éxito!', data.message);
-            form.reset(); 
-            limpiarPrevisualizacion(); 
-            evaluarGestion();
-            const fd = document.getElementById('inventario_feedback');
-            if (fd) fd.innerHTML = '';
-        } else {
-            mostrarModal('<i class="fa-solid fa-circle-xmark text-danger"></i>', 'Error al guardar', data.error || data.message || 'Verifica los campos.');
+        if (response.ok && data && (data.status === 'success' || (data.message && !data.error))) {
+            registrosSesion += 1;
+            const contadorEl = document.getElementById('contadorSesion');
+            if (contadorEl) contadorEl.textContent = String(registrosSesion);
+
+            const placaGuardada = data.placa_id ? ` (Placa: ${data.placa_id})` : '';
+            mostrarModal(
+                '<i class="fa-solid fa-circle-check text-success"></i>',
+                '¡Guardado con éxito!',
+                `${data.message || 'Diagnóstico guardado correctamente'}${placaGuardada}`,
+                true
+            );
+
+            reiniciarFormularioOperativo(false);
+            return;
         }
+
+        if (response.status === 422) {
+            mostrarErroresValidacion(data && data.errors ? data.errors : null, data && data.message ? data.message : null);
+            return;
+        }
+
+        mostrarModal(
+            '<i class="fa-solid fa-circle-xmark text-danger"></i>',
+            'Error al guardar',
+            (data && (data.error || data.message)) || `El servidor respondió con código ${response.status}.`,
+            false
+        );
     } catch (err) {
-        mostrarModal('<i class="fa-solid fa-triangle-exclamation text-warning"></i>', 'Aviso del sistema', (err && err.message) ? err.message : 'No se pudo conectar con el servidor.');
+        mostrarModal(
+            '<i class="fa-solid fa-triangle-exclamation text-warning"></i>',
+            'Aviso del sistema',
+            (err && err.message) ? err.message : 'No se pudo conectar con el servidor.',
+            false
+        );
     } finally {
-        btnSubmit.disabled = false;
-        btnSubmit.innerHTML = '<i class="fa-solid fa-floppy-disk me-1"></i> Guardar Registro de Diagnóstico';
+        if (btnSubmit) {
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = '<i class="fa-solid fa-floppy-disk me-2"></i>Guardar Registro de Diagnóstico';
+        }
     }
 }
 
-document.addEventListener('DOMContentLoaded', function() {
+async function consultarInventarioPorPlaca(val) {
+    const spinnerPlaca = document.getElementById('spinner_placa');
+    const feedbackDiv = document.getElementById('inventario_feedback');
+    const inputTraslado = document.getElementById('num_traslado');
+    const inputSerial = document.getElementById('serial');
+
+    if (busquedaAbortController) {
+        busquedaAbortController.abort();
+    }
+    busquedaAbortController = new AbortController();
+
+    if (spinnerPlaca) spinnerPlaca.classList.remove('d-none');
+
+    try {
+        const resHttp = await fetch(
+            window.AppUrls.buscarEquipo + '?query=' + encodeURIComponent(val) + '&modulo=diagnostico',
+            { signal: busquedaAbortController.signal, headers: { 'Accept': 'application/json' } }
+        );
+
+        if (!resHttp.ok) {
+            throw new Error(`HTTP ${resHttp.status}`);
+        }
+
+        const res = await resHttp.json();
+        if (spinnerPlaca) spinnerPlaca.classList.add('d-none');
+        if (!feedbackDiv) return;
+
+        if (res.encontrado && res.equipo) {
+            const eq = res.equipo;
+            if (inputTraslado && inputTraslado.dataset.manual !== 'true' && eq.num_traslado) {
+                inputTraslado.value = eq.num_traslado;
+                inputTraslado.dataset.autofilled = 'true';
+                inputTraslado.classList.add('is-valid');
+                limpiarErrorCampo(inputTraslado);
+                setTimeout(() => inputTraslado.classList.remove('is-valid'), 2500);
+            }
+
+            if (inputSerial) {
+                inputSerial.value = eq.serial || '';
+            }
+
+            const trasladoBadge = eq.num_traslado ? `
+                <div class="mt-1 small text-primary fw-bold">
+                    <i class="fa-solid fa-truck-ramp-box me-1"></i>Traslado de Inventario: <span class="badge bg-primary px-2 py-1">${escapeHtml(eq.num_traslado)}</span>
+                </div>
+            ` : '';
+
+            if (eq.alerta === 'amarillo' || eq.intervenido) {
+                feedbackDiv.innerHTML = `
+                    <div class="alert alert-warning py-2 px-3 mb-0 small border-warning shadow-sm">
+                        <div class="d-flex align-items-center mb-1">
+                            <i class="fa-solid fa-triangle-exclamation text-warning me-2 fs-5"></i>
+                            <strong>Equipo en Sistema — ¡YA INTERVENIDO PREVIAMENTE!</strong>
+                        </div>
+                        <div class="text-dark">
+                            <strong>Serial:</strong> <code>${escapeHtml(eq.serial || 'N/A')}</code> |
+                            <strong>Placa:</strong> <code>${escapeHtml(eq.placa_id || 'N/A')}</code> |
+                            <strong>Equipo:</strong> ${escapeHtml(eq.marca || '')} ${escapeHtml(eq.modelo || '')}
+                        </div>
+                        ${trasladoBadge}
+                        <div class="text-muted mt-1 small">
+                            ${eq.mensaje ? `<strong>${escapeHtml(eq.mensaje)}</strong>` : `<i class="fa-regular fa-clock me-1"></i>Intervenido el <strong>${escapeHtml(eq.fecha_intervencion || '')}</strong> en módulo <strong>${escapeHtml(eq.modulo_intervencion || '')}</strong> por <strong>${escapeHtml(eq.analista_intervencion || 'N/A')}</strong>.`}
+                        </div>
+                    </div>
+                `;
+            } else {
+                const historialMsg = eq.historial_previo
+                    ? `<div class="text-info mt-1 small fw-semibold"><i class="fa-solid fa-clock-rotate-left me-1"></i>${escapeHtml(eq.historial_previo)}</div>`
+                    : '';
+
+                feedbackDiv.innerHTML = `
+                    <div class="alert alert-success py-2 px-3 mb-0 small border-success shadow-sm">
+                        <div class="d-flex align-items-center mb-1">
+                            <i class="fa-solid fa-circle-check text-success me-2 fs-5"></i>
+                            <strong>${eq.mensaje ? escapeHtml(eq.mensaje) : 'Equipo sincronizado con Inventario General'}</strong>
+                        </div>
+                        <div class="text-dark">
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1">${escapeHtml(eq.tipo_equipo || 'CPU')}</span>
+                            <strong>Serial:</strong> <code class="text-dark fw-bold">${escapeHtml(eq.serial || 'N/A')}</code> |
+                            <strong>Placa:</strong> <code class="text-dark fw-bold">${escapeHtml(eq.placa_id || 'N/A')}</code>
+                        </div>
+                        <div class="text-muted mt-1">
+                            <strong>Marca / Modelo:</strong> ${escapeHtml(eq.marca || '')} ${escapeHtml(eq.modelo || '')} |
+                            <strong>Ubicación:</strong> ${escapeHtml(eq.ubicacion || 'Sede')}
+                        </div>
+                        ${trasladoBadge}
+                        ${historialMsg}
+                        <div class="text-success fw-semibold mt-1">
+                            <i class="fa-solid fa-arrow-down-long me-1"></i> Se marcará como intervenido y se descontará del inventario pendiente al guardar.
+                        </div>
+                    </div>
+                `;
+            }
+        } else {
+            if (inputSerial) inputSerial.value = '';
+            if (inputTraslado && inputTraslado.dataset.autofilled === 'true' && inputTraslado.dataset.manual !== 'true') {
+                inputTraslado.value = '';
+                inputTraslado.dataset.autofilled = 'false';
+            }
+            feedbackDiv.innerHTML = `
+                <div class="alert alert-info py-2 px-3 mb-0 small border-info shadow-sm">
+                    <div class="d-flex align-items-center mb-1">
+                        <i class="fa-solid fa-circle-info text-info me-2 fs-5"></i>
+                        <strong>Equipo no encontrado en inventario masivo previo</strong>
+                    </div>
+                    <div class="text-dark">
+                        Se registrará como <strong>equipo nuevo</strong> con el ID/Placa: <code>${escapeHtml(val)}</code>.
+                    </div>
+                    <div class="text-muted mt-1 small">
+                        <i class="fa-solid fa-pen-to-square me-1"></i> Completa el <strong>Número de Traslado</strong> manualmente y los datos del diagnóstico.
+                    </div>
+                </div>
+            `;
+        }
+    } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        if (spinnerPlaca) spinnerPlaca.classList.add('d-none');
+        if (feedbackDiv) {
+            feedbackDiv.innerHTML = `
+                <div class="alert alert-warning py-2 px-3 mb-0 small border-warning">
+                    <i class="fa-solid fa-wifi me-1"></i>
+                    No se pudo consultar el inventario en este momento. Puedes continuar ingresando el traslado manualmente.
+                </div>
+            `;
+        }
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function () {
     if (window.CsrfHelper) {
         window.CsrfHelper.iniciarHeartbeat(window.AppUrls && window.AppUrls.refreshCsrf);
     }
-    evaluarGestion();
-    const estadoAct = document.getElementById('estado_actual');
-    if (estadoAct) evaluarEstado(estadoAct.value);
+
+    evaluarGestion(false);
+    evaluarEstado(obtenerValorRadio('estado_actual'), false);
+
+    const form = document.getElementById('formGarantias');
+    if (form) {
+        form.addEventListener('input', (e) => limpiarErrorCampo(e.target));
+        form.addEventListener('change', (e) => limpiarErrorCampo(e.target));
+    }
+
+    const modalEl = document.getElementById('modalEmergente');
+    if (modalEl) {
+        modalEl.addEventListener('hidden.bs.modal', function () {
+            if (enfocarPlacaAlCerrarModal) {
+                enfocarPlacaAlCerrarModal = false;
+                const placaInput = document.getElementById('placa_id');
+                if (placaInput) placaInput.focus();
+            }
+        });
+    }
 
     const placaInput = document.getElementById('placa_id');
     const spinnerPlaca = document.getElementById('spinner_placa');
@@ -287,17 +1009,50 @@ document.addEventListener('DOMContentLoaded', function() {
     let debounceTimer = null;
 
     if (inputTraslado) {
-        inputTraslado.addEventListener('input', function() {
+        inputTraslado.addEventListener('input', function () {
             this.dataset.manual = this.value.trim() !== '' ? 'true' : 'false';
+        });
+
+        inputTraslado.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                if (placaInput && !placaInput.value.trim()) {
+                    placaInput.focus();
+                } else {
+                    const primerGestion = document.getElementById('gestion_diagnostico');
+                    if (primerGestion) primerGestion.focus();
+                }
+            }
         });
     }
 
     if (placaInput) {
-        placaInput.addEventListener('input', function() {
+        placaInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const val = this.value.trim();
+                clearTimeout(debounceTimer);
+                if (val.length >= 3) {
+                    consultarInventarioPorPlaca(val);
+                }
+                if (inputTraslado && !inputTraslado.value.trim()) {
+                    inputTraslado.focus();
+                } else {
+                    const primerGestion = document.getElementById('gestion_diagnostico');
+                    if (primerGestion) primerGestion.focus();
+                }
+            }
+        });
+
+        placaInput.addEventListener('input', function () {
             const val = this.value.trim();
             clearTimeout(debounceTimer);
-            
+
             if (val.length < 3) {
+                if (busquedaAbortController) {
+                    busquedaAbortController.abort();
+                    busquedaAbortController = null;
+                }
                 if (feedbackDiv) feedbackDiv.innerHTML = '';
                 if (spinnerPlaca) spinnerPlaca.classList.add('d-none');
                 const inputSerial = document.getElementById('serial');
@@ -310,103 +1065,9 @@ document.addEventListener('DOMContentLoaded', function() {
             }
 
             if (spinnerPlaca) spinnerPlaca.classList.remove('d-none');
-            
+
             debounceTimer = setTimeout(() => {
-                fetch(window.AppUrls.buscarEquipo + '?query=' + encodeURIComponent(val) + '&modulo=diagnostico')
-                    .then(r => r.json())
-                    .then(res => {
-                        if (spinnerPlaca) spinnerPlaca.classList.add('d-none');
-                        if (!feedbackDiv) return;
-                        
-                        if (res.encontrado && res.equipo) {
-                            const eq = res.equipo;
-                            if (inputTraslado && inputTraslado.dataset.manual !== 'true' && eq.num_traslado) {
-                                inputTraslado.value = eq.num_traslado;
-                                inputTraslado.dataset.autofilled = 'true';
-                                inputTraslado.classList.add('is-valid');
-                                setTimeout(() => inputTraslado.classList.remove('is-valid'), 2500);
-                            }
-
-                            const inputSerial = document.getElementById('serial');
-                            if (inputSerial && eq.serial) {
-                                inputSerial.value = eq.serial;
-                            }
-
-                            const trasladoBadge = eq.num_traslado ? `
-                                <div class="mt-1 small text-primary fw-bold">
-                                    <i class="fa-solid fa-truck-ramp-box me-1"></i>Traslado de Inventario: <span class="badge bg-primary fs-7 px-2 py-1">${escapeHtml(eq.num_traslado)}</span>
-                                </div>
-                            ` : '';
-
-                            if (eq.alerta === 'amarillo' || eq.intervenido) {
-                                feedbackDiv.innerHTML = `
-                                    <div class="alert alert-warning py-2 px-3 mb-0 small border-warning shadow-sm">
-                                        <div class="d-flex align-items-center mb-1">
-                                            <i class="fa-solid fa-triangle-exclamation text-warning me-2 fs-5"></i>
-                                            <strong>Equipo en Sistema — ¡YA INTERVENIDO PREVIAMENTE!</strong>
-                                        </div>
-                                        <div class="text-dark">
-                                            <strong>Serial:</strong> <code>${escapeHtml(eq.serial || 'N/A')}</code> | 
-                                            <strong>Placa:</strong> <code>${escapeHtml(eq.placa_id || 'N/A')}</code> | 
-                                            <strong>Equipo:</strong> ${escapeHtml(eq.marca || '')} ${escapeHtml(eq.modelo || '')}
-                                        </div>
-                                        ${trasladoBadge}
-                                        <div class="text-muted mt-1 small">
-                                            ${eq.mensaje ? `<strong>${escapeHtml(eq.mensaje)}</strong>` : `<i class="fa-regular fa-clock me-1"></i>Intervenido el <strong>${escapeHtml(eq.fecha_intervencion || '')}</strong> en módulo <strong>${escapeHtml(eq.modulo_intervencion || '')}</strong> por <strong>${escapeHtml(eq.analista_intervencion || 'N/A')}</strong>.`}
-                                        </div>
-                                    </div>
-                                `;
-                            } else {
-                                const historialMsg = eq.historial_previo ? `<div class="text-info mt-1 small fw-semibold"><i class="fa-solid fa-clock-rotate-left me-1"></i>${escapeHtml(eq.historial_previo)}</div>` : '';
-                                feedbackDiv.innerHTML = `
-                                    <div class="alert alert-success py-2 px-3 mb-0 small border-success shadow-sm">
-                                        <div class="d-flex align-items-center mb-1">
-                                            <i class="fa-solid fa-circle-check text-success me-2 fs-5"></i>
-                                            <strong>${eq.mensaje ? escapeHtml(eq.mensaje) : 'Equipo sincronizado con Inventario General'}</strong>
-                                        </div>
-                                        <div class="text-dark">
-                                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1">${escapeHtml(eq.tipo_equipo || 'CPU')}</span>
-                                            <strong>Serial:</strong> <code class="text-dark fw-bold">${escapeHtml(eq.serial || 'N/A')}</code> | 
-                                            <strong>Placa:</strong> <code class="text-dark fw-bold">${escapeHtml(eq.placa_id || 'N/A')}</code>
-                                        </div>
-                                        <div class="text-muted mt-1">
-                                            <strong>Marca / Modelo:</strong> ${escapeHtml(eq.marca || '')} ${escapeHtml(eq.modelo || '')} | 
-                                            <strong>Ubicación:</strong> ${escapeHtml(eq.ubicacion || 'Sede')}
-                                        </div>
-                                        ${trasladoBadge}
-                                        ${historialMsg}
-                                        <div class="text-success fw-semibold mt-1">
-                                            <i class="fa-solid fa-arrow-down-long me-1"></i> Se marcará como intervenido y se descontará del inventario pendiente al guardar.
-                                        </div>
-                                    </div>
-                                `;
-                            }
-                        } else {
-                            const inputSerial = document.getElementById('serial');
-                            if (inputSerial) inputSerial.value = '';
-                            if (inputTraslado && inputTraslado.dataset.autofilled === 'true' && inputTraslado.dataset.manual !== 'true') {
-                                inputTraslado.value = '';
-                                inputTraslado.dataset.autofilled = 'false';
-                            }
-                            feedbackDiv.innerHTML = `
-                                <div class="alert alert-info py-2 px-3 mb-0 small border-info shadow-sm">
-                                    <div class="d-flex align-items-center mb-1">
-                                        <i class="fa-solid fa-circle-info text-info me-2 fs-5"></i>
-                                        <strong>Equipo no encontrado en inventario masivo previo</strong>
-                                    </div>
-                                    <div class="text-dark">
-                                        Se registrará como <strong>equipo nuevo</strong> con el ID/Placa: <code>${escapeHtml(val)}</code>.
-                                    </div>
-                                    <div class="text-muted mt-1 small">
-                                        <i class="fa-solid fa-pen-to-square me-1"></i> Por favor completa el <strong>Número de Traslado</strong> manualmente arriba y los datos del diagnóstico.
-                                    </div>
-                                </div>
-                            `;
-                        }
-                    })
-                    .catch(() => {
-                        if (spinnerPlaca) spinnerPlaca.classList.add('d-none');
-                    });
+                consultarInventarioPorPlaca(val);
             }, 350);
         });
     }

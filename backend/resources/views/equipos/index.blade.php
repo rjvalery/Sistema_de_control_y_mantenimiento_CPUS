@@ -12,7 +12,7 @@
     <div class="card-body">
         <form method="GET" action="{{ route('equipos.index') }}" class="row g-2 mb-4 align-items-center">
             <div class="col-md-4">
-                <input type="text" name="buscar" class="form-control form-control-sm" placeholder="Buscar placa, traslado, analista o estado..." value="{{ request('buscar') }}">
+                <input type="text" name="buscar" class="form-control form-control-sm" placeholder="Buscar placa, serial, traslado, analista, estado o destino..." value="{{ request('buscar') }}">
             </div>
             <div class="col-md-2">
                 <input type="date" name="fecha_desde" class="form-control form-control-sm" title="Fecha desde" value="{{ request('fecha_desde') }}">
@@ -43,23 +43,43 @@
                         <th>#</th>
                         <th>Fecha</th>
                         <th>Placa</th>
+                        <th>Serial</th>
                         <th>Traslado</th>
                         <th>Analista</th>
                         <th>Gestión</th>
+                        <th>Intervención</th>
                         <th>Video</th>
                         <th>Estado Actual</th>
+                        <th>Destino</th>
                         <th class="text-center">Evidencia</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($registros as $row)
                     <tr>
-                        <td>{{ $row->id }}</td>
-                        <td>{{ $row->fecha_creacion ? $row->fecha_creacion->format('d/m/Y H:i') : 'N/A' }}</td>
-                        <td class="fw-bold text-primary">{{ $row->placa_id }}</td>
+                        <td class="text-muted small">{{ $row->id }}</td>
+                        <td class="text-nowrap small">{{ $row->fecha_creacion ? $row->fecha_creacion->format('d/m/Y H:i') : 'N/A' }}</td>
+                        <td class="fw-bold text-primary text-nowrap">{{ $row->placa_id }}</td>
+                        <td class="small text-nowrap">
+                            @if(!empty($row->serial))
+                                <code class="text-dark">{{ $row->serial }}</code>
+                            @else
+                                <span class="text-muted">—</span>
+                            @endif
+                        </td>
                         <td><span class="badge bg-light text-dark border">{{ $row->num_traslado ?: 'N/A' }}</span></td>
-                        <td>{{ $row->nombre_analista }}</td>
+                        <td class="small">{{ $row->nombre_analista }}</td>
                         <td><span class="badge bg-info-subtle text-info border border-info-subtle">{{ $row->tipo_gestion }}</span></td>
+                        <td class="small">
+                            @if(!empty($row->que_va_intervenir))
+                                <span class="fw-semibold text-dark">{{ str_replace(';', ' + ', $row->que_va_intervenir) }}</span>
+                                @if(!empty($row->origen_pieza))
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle ms-1">{{ $row->origen_pieza }}</span>
+                                @endif
+                            @else
+                                <span class="text-muted">—</span>
+                            @endif
+                        </td>
                         <td>
                             @if($row->da_video === 'Si')
                                 <span class="badge bg-success-subtle text-success"><i class="fa-solid fa-check me-1"></i>Sí</span>
@@ -71,6 +91,13 @@
                             <span class="badge {{ $row->estado_actual === 'Funcional' ? 'bg-success' : ($row->estado_actual === 'Garantia' ? 'bg-warning text-dark' : ($row->estado_actual === 'Baja' ? 'bg-danger text-white' : 'bg-secondary')) }}">
                                 {{ $row->estado_actual }}
                             </span>
+                        </td>
+                        <td class="small text-nowrap">
+                            @if(!empty($row->ubicacion_destino))
+                                <span class="badge bg-light text-dark border">{{ $row->ubicacion_destino }}</span>
+                            @else
+                                <span class="text-muted">—</span>
+                            @endif
                         </td>
                         <td class="text-center">
                             @if(!empty($row->foto_equipo) || !empty($row->evidencia))
@@ -84,7 +111,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="9" class="text-center py-4 text-muted">
+                        <td colspan="12" class="text-center py-4 text-muted">
                             <i class="fa-solid fa-inbox fa-2x mb-2 d-block text-secondary"></i>
                             No se encontraron registros de diagnóstico CPU con los criterios seleccionados.
                         </td>
