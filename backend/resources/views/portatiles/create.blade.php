@@ -296,5 +296,6 @@
         refreshCsrf: '{{ route("csrf.refresh") }}'
     };
 </script>
+<script src="{{ asset('assets/js/csrf_helper.js') }}?v={{ time() }}"></script>
 <script src="{{ asset('assets/js/portatiles_formulario.js') }}?v={{ time() }}"></script>
 @endsection

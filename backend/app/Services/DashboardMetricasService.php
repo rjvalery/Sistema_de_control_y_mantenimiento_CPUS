@@ -258,17 +258,12 @@ class DashboardMetricasService
 
         $totalBaja = $qBaja->count();
 
-        // Analistas activos hoy en todos los módulos (collation-safe)
+        // Analistas activos hoy en todos los módulos
         $hoyBogota = Carbon::now('America/Bogota');
         $hoyIni = $hoyBogota->copy()->startOfDay()->toDateTimeString();
         $hoyFin = $hoyBogota->copy()->endOfDay()->toDateTimeString();
 
-        $analistaExpr = function (string $col): string {
-            if (DB::connection()->getDriverName() === 'mysql') {
-                return "CONVERT(LOWER(TRIM({$col})) USING utf8mb4) COLLATE utf8mb4_unicode_ci as analista";
-            }
-            return "LOWER(TRIM({$col})) as analista";
-        };
+        $analistaExpr = fn (string $col): string => "LOWER(TRIM({$col})) as analista";
 
         $qEquiposHoy = DB::table('equipos')
             ->selectRaw($analistaExpr('nombre_analista'))
@@ -408,7 +403,7 @@ class DashboardMetricasService
     {
         $texto = function (string $expresion): string {
             if (DB::connection()->getDriverName() === 'mysql') {
-                return "CONVERT({$expresion} USING utf8mb4) COLLATE utf8mb4_unicode_ci";
+                return $expresion;
             }
 
             return "CAST({$expresion} AS TEXT)";

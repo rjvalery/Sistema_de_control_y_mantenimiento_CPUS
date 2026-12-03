@@ -215,38 +215,45 @@ async function enviarFormulario() {
         try { await optimizacionPromesa; } catch (e) {} 
     }
 
-    const formData = new FormData(form);
-    const tokenInput = document.querySelector('input[name="_token"]');
-    const tokenMeta = document.querySelector('meta[name="csrf-token"]');
-    const csrfToken = (tokenInput && tokenInput.value) ? tokenInput.value : (tokenMeta ? tokenMeta.getAttribute('content') : '');
-
     const placaInputEl = document.getElementById('placa_id');
     const placaVal = (placaInputEl && placaInputEl.value) ? placaInputEl.value.trim() : '';
-    formData.set('placa', placaVal);
-    formData.set('placa_id', placaVal);
-
     const inputSerialEl = document.getElementById('serial');
-    if (inputSerialEl && inputSerialEl.value) {
-        formData.set('serial', inputSerialEl.value.trim());
-    }
+    const serialVal = (inputSerialEl && inputSerialEl.value) ? inputSerialEl.value.trim() : '';
 
-    if (esGarantia) {
-        formData.delete('evidencia');
-        formData.delete('foto');
-        formData.delete('foto_equipo');
-    } else if (fotoOptimBlob) {
-        formData.set('evidencia', fotoOptimBlob, 'foto_diagnostico.jpg');
-        formData.delete('foto');
-        formData.delete('foto_equipo');
-    }
+    const construirFormData = () => {
+        const formData = new FormData(form);
+        formData.set('placa', placaVal);
+        formData.set('placa_id', placaVal);
+        if (serialVal) {
+            formData.set('serial', serialVal);
+        }
 
-    fetch(window.AppUrls.guardarEquipo, {
-        method: 'POST',
-        body: formData,
-        headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrfToken }
-    })
-    .then(r => r.json())
-    .then(data => {
+        if (esGarantia) {
+            formData.delete('evidencia');
+            formData.delete('foto');
+            formData.delete('foto_equipo');
+        } else if (fotoOptimBlob) {
+            formData.set('evidencia', fotoOptimBlob, 'foto_diagnostico.jpg');
+            formData.delete('foto');
+            formData.delete('foto_equipo');
+        }
+
+        return formData;
+    };
+
+    try {
+        const { data } = await window.CsrfHelper.postConReintentoCsrf(
+            window.AppUrls.guardarEquipo,
+            construirFormData,
+            {
+                form: form,
+                refreshUrl: window.AppUrls.refreshCsrf,
+                onReintento: () => {
+                    btnSubmit.innerHTML = '<i class="fa-solid fa-rotate fa-spin me-1"></i> Sincronizando sesión...';
+                }
+            }
+        );
+
         if (data.message && !data.error) {
             mostrarModal('<i class="fa-solid fa-circle-check text-success"></i>', '¡Guardado con éxito!', data.message);
             form.reset(); 
@@ -255,17 +262,20 @@ async function enviarFormulario() {
             const fd = document.getElementById('inventario_feedback');
             if (fd) fd.innerHTML = '';
         } else {
-            mostrarModal('<i class="fa-solid fa-circle-xmark text-danger"></i>', 'Error al guardar', data.error || 'Verifica los campos.');
+            mostrarModal('<i class="fa-solid fa-circle-xmark text-danger"></i>', 'Error al guardar', data.error || data.message || 'Verifica los campos.');
         }
-    })
-    .catch(() => mostrarModal('<i class="fa-solid fa-triangle-exclamation text-warning"></i>', 'Error de red', 'No se pudo conectar con el servidor.'))
-    .finally(() => {
+    } catch (err) {
+        mostrarModal('<i class="fa-solid fa-triangle-exclamation text-warning"></i>', 'Aviso del sistema', (err && err.message) ? err.message : 'No se pudo conectar con el servidor.');
+    } finally {
         btnSubmit.disabled = false;
         btnSubmit.innerHTML = '<i class="fa-solid fa-floppy-disk me-1"></i> Guardar Registro de Diagnóstico';
-    });
+    }
 }
 
 document.addEventListener('DOMContentLoaded', function() {
+    if (window.CsrfHelper) {
+        window.CsrfHelper.iniciarHeartbeat(window.AppUrls && window.AppUrls.refreshCsrf);
+    }
     evaluarGestion();
     const estadoAct = document.getElementById('estado_actual');
     if (estadoAct) evaluarEstado(estadoAct.value);

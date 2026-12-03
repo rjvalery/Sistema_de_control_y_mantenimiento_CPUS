@@ -186,6 +186,7 @@
 @endsection
 
 @section('scripts')
+<script src="{{ asset('assets/js/csrf_helper.js') }}?v={{ time() }}"></script>
 <script>
 // Manejo ultrarrápido de compresión y preparación de imagen
 let fotoOptimBlob = null;
@@ -356,44 +357,41 @@ async function enviarEvidencia() {
         } catch (e) {}
     }
 
-    const formData = new FormData(form);
     const placaInputEl = document.getElementById('placa_id_equipo');
     const placaVal = (placaInputEl && placaInputEl.value) ? placaInputEl.value.trim() : '';
-    formData.set('placa', placaVal);
-
     const serialInputEl = document.getElementById('serial');
-    if (serialInputEl && serialInputEl.value) {
-        formData.set('serial', serialInputEl.value.trim());
-    }
+    const serialVal = (serialInputEl && serialInputEl.value) ? serialInputEl.value.trim() : '';
 
-    if (fotoOptimBlob) {
-        formData.set('foto_equipo', fotoOptimBlob, 'evidencia_laptop.jpg');
-        formData.delete('evidencia');
-        formData.delete('foto');
-        formData.delete('foto_ruta');
-    }
-
-    const tokenInput = form.querySelector('input[name="_token"]');
-    const tokenMeta = document.querySelector('meta[name="csrf-token"]');
-    const csrfToken = (tokenInput && tokenInput.value) ? tokenInput.value : (tokenMeta ? tokenMeta.getAttribute('content') : '');
-
-    fetch('{{ route("portatiles.guardarEvidencia") }}', {
-        method: 'POST',
-        body: formData,
-        headers: {
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': csrfToken || ''
+    const construirFormData = () => {
+        const formData = new FormData(form);
+        formData.set('placa', placaVal);
+        if (serialVal) {
+            formData.set('serial', serialVal);
         }
-    })
-    .then(async r => {
-        const text = await r.text();
-        try {
-            return JSON.parse(text);
-        } catch (e) {
-            throw new Error('Respuesta inesperada del servidor.');
+
+        if (fotoOptimBlob) {
+            formData.set('foto_equipo', fotoOptimBlob, 'evidencia_laptop.jpg');
+            formData.delete('evidencia');
+            formData.delete('foto');
+            formData.delete('foto_ruta');
         }
-    })
-    .then(data => {
+
+        return formData;
+    };
+
+    try {
+        const { data } = await window.CsrfHelper.postConReintentoCsrf(
+            '{{ route("portatiles.guardarEvidencia") }}',
+            construirFormData,
+            {
+                form: form,
+                refreshUrl: '{{ route("csrf.refresh") }}',
+                onReintento: () => {
+                    btnSubmit.innerHTML = '<i class="fa-solid fa-rotate fa-spin me-2"></i> Sincronizando sesión...';
+                }
+            }
+        );
+
         if (data.status === 'success') {
             mostrarModal(
                 '<i class="fa-solid fa-circle-check text-success"></i>', 
@@ -410,21 +408,22 @@ async function enviarEvidencia() {
             const feedbackDiv = document.getElementById('laptop_feedback');
             if (feedbackDiv) feedbackDiv.innerHTML = '';
         } else {
-            mostrarModal('<i class="fa-solid fa-circle-xmark text-danger"></i>', 'Error al guardar', data.message || 'Ocurrió un error al guardar la evidencia.');
+            mostrarModal('<i class="fa-solid fa-circle-xmark text-danger"></i>', 'Error al guardar', data.error || data.message || 'Ocurrió un error al guardar la evidencia.');
         }
-    })
-    .catch(err => {
+    } catch (err) {
         console.error('Error al subir evidencia:', err);
-        mostrarModal('<i class="fa-solid fa-triangle-exclamation text-warning"></i>', 'Error al procesar', err.message || 'Ocurrió un error al procesar el envío de la foto.');
-    })
-    .finally(() => {
+        mostrarModal('<i class="fa-solid fa-triangle-exclamation text-warning"></i>', 'Aviso del sistema', (err && err.message) ? err.message : 'Ocurrió un error al procesar el envío de la foto.');
+    } finally {
         btnSubmit.disabled = false;
         btnSubmit.innerHTML = '<i class="fa-solid fa-cloud-arrow-up me-2"></i> Guardar Evidencia Fotográfica';
-    });
+    }
 }
 
 // Búsqueda en tiempo real de la laptop por Placa o Serial
 document.addEventListener('DOMContentLoaded', function() {
+    if (window.CsrfHelper) {
+        window.CsrfHelper.iniciarHeartbeat('{{ route("csrf.refresh") }}');
+    }
     const placaInput = document.getElementById('placa_id_equipo');
     const spinnerPlaca = document.getElementById('spinner_placa');
     const feedbackDiv = document.getElementById('laptop_feedback');

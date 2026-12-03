@@ -104,33 +104,17 @@ function optimizarImagenPortatil(file) {
 
 // Actualiza el token CSRF en todos los elementos del formulario y meta tags
 async function refrescarTokenCsrf() {
-    if (!window.AppUrls || !window.AppUrls.refreshCsrf) return null;
-    try {
-        const res = await fetch(window.AppUrls.refreshCsrf, {
-            headers: { 'X-Requested-With': 'XMLHttpRequest' }
-        });
-        if (res.ok) {
-            const data = await res.json();
-            if (data.token) {
-                const meta = document.querySelector('meta[name="csrf-token"]');
-                if (meta) meta.setAttribute('content', data.token);
-                document.querySelectorAll('input[name="_token"]').forEach(input => {
-                    input.value = data.token;
-                });
-                return data.token;
-            }
-        }
-    } catch (e) {
-        console.warn('Heartbeat/Refresco CSRF no completado:', e);
+    if (window.CsrfHelper) {
+        return window.CsrfHelper.refrescarToken(window.AppUrls && window.AppUrls.refreshCsrf);
     }
     return null;
 }
 
-// Mantiene viva la sesión de Laravel cada 10 minutos
+// Mantiene viva la sesión de Laravel cada 10 minutos y al volver a la pestaña
 function iniciarHeartbeatSesion() {
-    setInterval(() => {
-        refrescarTokenCsrf();
-    }, 10 * 60 * 1000);
+    if (window.CsrfHelper) {
+        window.CsrfHelper.iniciarHeartbeat(window.AppUrls && window.AppUrls.refreshCsrf);
+    }
 }
 
 function limpiarPrevisualizacion() {
@@ -376,7 +360,7 @@ async function enviarFormulario() {
     const inputSerialEl = document.getElementById('serial');
     const serialVal = (inputSerialEl && inputSerialEl.value) ? inputSerialEl.value.trim() : '';
 
-    const ejecutarPeticion = async (intento = 1) => {
+    const construirFormData = () => {
         const formData = new FormData(form);
         formData.set('placa', placaVal);
         if (serialVal) {
@@ -391,54 +375,21 @@ async function enviarFormulario() {
             formData.delete('foto_ruta');
         }
 
-        const tokenInput = form.querySelector('input[name="_token"]');
-        const tokenMeta = document.querySelector('meta[name="csrf-token"]');
-        const csrfToken = (tokenInput && tokenInput.value) ? tokenInput.value : (tokenMeta ? tokenMeta.getAttribute('content') : '');
-
-        if (csrfToken) {
-            formData.set('_token', csrfToken);
-        }
-
-        const response = await fetch(window.AppUrls.guardarPortatiles, {
-            method: 'POST',
-            body: formData,
-            headers: {
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': csrfToken || '',
-                'Accept': 'application/json'
-            }
-        });
-
-        // Si el servidor responde con 419 (CSRF Mismatch), renovar token y reintentar automáticamente
-        if (response.status === 419 && intento === 1) {
-            btnSubmit.innerHTML = '<i class="fa-solid fa-rotate fa-spin me-1"></i> Sincronizando sesión...';
-            const nuevoToken = await refrescarTokenCsrf();
-            if (nuevoToken) {
-                return ejecutarPeticion(2);
-            }
-        }
-
-        // Si la sesión ha caducado por completo (redirección a login o no autorizado)
-        if (response.status === 401 || (response.redirected && response.url.includes('/login'))) {
-            throw new Error('Tu sesión ha expirado por inactividad. Abre una pestaña nueva, inicia sesión y luego regresa aquí para pulsar "Guardar" sin perder tus datos.');
-        }
-
-        const text = await response.text();
-        let data;
-        try {
-            data = JSON.parse(text);
-        } catch (e) {
-            if (response.status === 419) {
-                throw new Error('El token de seguridad expiró. Hemos sincronizado tu sesión: por favor pulsa "Guardar" nuevamente.');
-            }
-            throw new Error('Respuesta inesperada del servidor.');
-        }
-
-        return { response, data };
+        return formData;
     };
 
     try {
-        const { response, data } = await ejecutarPeticion();
+        const { data } = await window.CsrfHelper.postConReintentoCsrf(
+            window.AppUrls.guardarPortatiles,
+            construirFormData,
+            {
+                form: form,
+                refreshUrl: window.AppUrls.refreshCsrf,
+                onReintento: () => {
+                    btnSubmit.innerHTML = '<i class="fa-solid fa-rotate fa-spin me-1"></i> Sincronizando sesión...';
+                }
+            }
+        );
 
         if (data.status === 'success' || data.message === 'Guardado correctamente') {
             const pInput = form.querySelector('#placa_id_equipo');

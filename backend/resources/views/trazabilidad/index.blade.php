@@ -213,6 +213,13 @@
 
 @section('scripts')
 <script>
+    function escapeHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str).replace(/[&<>"']/g, function(m) {
+            return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'}[m];
+        });
+    }
+
     function buscarTrazabilidad(e) {
         e.preventDefault();
         const termino = document.getElementById('inputBusqueda').value.trim();
@@ -244,21 +251,22 @@
                 divResumen.innerHTML = `
                     <div class="col-md-3 col-sm-6">
                         <span class="d-block text-muted small fw-bold text-uppercase mb-1">Tipo / Modelo</span>
-                        <span class="fs-6 fw-semibold text-dark">${base.tipo_equipo} ${base.marca ? '- ' + base.marca : ''}</span>
-                        <div class="text-secondary small">${base.modelo || 'Sin modelo'}</div>
+                        <span class="fs-6 fw-semibold text-dark">${escapeHtml(base.tipo_equipo)}${base.marca ? ' - ' + escapeHtml(base.marca) : ''}</span>
+                        <div class="text-secondary small">${escapeHtml(base.modelo || 'Sin modelo')}</div>
                     </div>
                     <div class="col-md-3 col-sm-6">
                         <span class="d-block text-muted small fw-bold text-uppercase mb-1">Identificadores</span>
-                        <span class="d-block"><i class="fa-solid fa-barcode text-muted me-1"></i> Placa: <span class="fw-semibold">${base.placa_id || 'N/A'}</span></span>
-                        <span class="d-block mt-1"><i class="fa-solid fa-fingerprint text-muted me-1"></i> Serial: <span class="fw-semibold">${base.serial || 'N/A'}</span></span>
+                        <span class="d-block"><i class="fa-solid fa-barcode text-muted me-1"></i> Placa: <span class="fw-semibold">${escapeHtml(base.placa_id || 'N/A')}</span></span>
+                        <span class="d-block mt-1"><i class="fa-solid fa-fingerprint text-muted me-1"></i> Serial: <span class="fw-semibold">${escapeHtml(base.serial || 'N/A')}</span></span>
                     </div>
                     <div class="col-md-3 col-sm-6">
-                        <span class="d-block text-muted small fw-bold text-uppercase mb-1">Ubicación Actual</span>
-                        <span class="fs-6 fw-semibold text-dark"><i class="fa-solid fa-location-dot text-danger me-1"></i> ${base.ubicacion || 'General'}</span>
+                        <span class="d-block text-muted small fw-bold text-uppercase mb-1">Ubicación / Estado</span>
+                        <span class="fs-6 fw-semibold text-dark"><i class="fa-solid fa-location-dot text-danger me-1"></i> ${escapeHtml(base.ubicacion || 'General')}</span>
+                        ${base.estado ? `<div class="text-secondary small mt-1">Estado: <strong>${escapeHtml(base.estado)}</strong></div>` : ''}
                     </div>
                     <div class="col-md-3 col-sm-6">
                         <span class="d-block text-muted small fw-bold text-uppercase mb-1">Último Traslado Vigente</span>
-                        <span class="badge bg-primary fs-6 py-2 px-3 rounded-pill">${base.num_traslado || 'Sin Traslado'}</span>
+                        <span class="badge bg-primary fs-6 py-2 px-3 rounded-pill">${escapeHtml(base.num_traslado || 'Sin Traslado')}</span>
                     </div>
                 `;
 
@@ -266,8 +274,10 @@
                 ulTimeline.innerHTML = '';
                 timeline.forEach(item => {
                     let detallesHtml = '';
-                    for (const [key, value] of Object.entries(item.detalles)) {
-                        detallesHtml += `<div class="detail-row"><span class="detail-label">${key}:</span> <span class="detail-value text-dark">${value}</span></div>`;
+                    if (item.detalles && typeof item.detalles === 'object') {
+                        for (const [key, value] of Object.entries(item.detalles)) {
+                            detallesHtml += `<div class="detail-row"><span class="detail-label">${escapeHtml(key)}:</span> <span class="detail-value text-dark">${escapeHtml(value)}</span></div>`;
+                        }
                     }
 
                     const li = document.createElement('li');
@@ -276,22 +286,24 @@
                     const esBaja = item.is_baja === true;
                     const contentClass = esBaja ? 'border border-danger border-2 shadow-lg' : '';
                     const titleClass = esBaja ? 'text-danger fw-bold' : '';
-                    const badgeBaja = esBaja ? '<span class="badge bg-danger ms-2"><i class="fa-solid fa-triangle-exclamation me-1"></i> Baja Autorizada</span>' : '';
-                    const trasladoBadge = item.traslado ? `<span class="badge bg-light text-dark border ms-1"><i class="fa-solid fa-truck-fast me-1 text-muted"></i> ${item.traslado}</span>` : '';
+                    const badgeBaja = esBaja ? '<span class="badge bg-danger ms-2"><i class="fa-solid fa-triangle-exclamation me-1"></i> Baja</span>' : '';
+                    const trasladoBadge = item.traslado ? `<span class="badge bg-light text-dark border ms-1"><i class="fa-solid fa-truck-fast me-1 text-muted"></i> ${escapeHtml(item.traslado)}</span>` : '';
+                    const evidenciaBtn = item.evidencia_url ? `<a href="${escapeHtml(item.evidencia_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary py-0 px-2 ms-1"><i class="fa-solid fa-image me-1"></i>Evidencia</a>` : '';
 
                     li.innerHTML = `
-                        <div class="timeline-icon bg-${item.color}">
-                            <i class="fa-solid ${item.icono}"></i>
+                        <div class="timeline-icon bg-${escapeHtml(item.color)}">
+                            <i class="fa-solid ${escapeHtml(item.icono)}"></i>
                         </div>
                         <div class="timeline-content ${contentClass}" style="${esBaja ? 'background-color: #fff5f5;' : ''}">
-                            <span class="timeline-date"><i class="fa-regular fa-calendar me-1"></i> ${item.fecha}</span>
-                            <h5 class="timeline-title ${titleClass}">${item.modulo} ${badgeBaja}</h5>
-                            <div class="mb-3">
-                                <span class="badge ${esBaja ? 'bg-danger text-white' : 'bg-light text-dark border'}"><i class="fa-solid fa-user me-1 ${esBaja ? 'text-white' : 'text-muted'}"></i> ${item.analista}</span>
+                            <span class="timeline-date"><i class="fa-regular fa-calendar me-1"></i> ${escapeHtml(item.fecha)}</span>
+                            <h5 class="timeline-title ${titleClass}">${escapeHtml(item.modulo)} ${badgeBaja}</h5>
+                            <div class="mb-3 d-flex flex-wrap align-items-center gap-1">
+                                <span class="badge ${esBaja ? 'bg-danger text-white' : 'bg-light text-dark border'}"><i class="fa-solid fa-user me-1 ${esBaja ? 'text-white' : 'text-muted'}"></i> ${escapeHtml(item.analista)}</span>
                                 ${trasladoBadge}
+                                ${evidenciaBtn}
                             </div>
                             <div class="timeline-body">
-                                ${detallesHtml}
+                                ${detallesHtml || '<span class="text-muted small">Sin observaciones adicionales.</span>'}
                             </div>
                         </div>
                     `;

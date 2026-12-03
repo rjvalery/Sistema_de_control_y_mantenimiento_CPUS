@@ -141,35 +141,41 @@ async function enviarFormulario() {
         } catch (e) {}
     }
 
-    const formData = new FormData(form);
     const placaInputEl = document.getElementById('placa_id');
     const placaVal = (placaInputEl && placaInputEl.value) ? placaInputEl.value.trim() : '';
-    formData.set('placa', placaVal);
-    formData.set('placa_id', placaVal);
     const inputSerialEl = document.getElementById('serial');
-    if (inputSerialEl && inputSerialEl.value) {
-        formData.set('serial', inputSerialEl.value.trim());
-    }
-    const tokenInput = document.querySelector('input[name="_token"]');
-    const tokenMeta = document.querySelector('meta[name="csrf-token"]');
-    const csrfToken = (tokenInput && tokenInput.value) ? tokenInput.value : (tokenMeta ? tokenMeta.getAttribute('content') : '');
+    const serialVal = (inputSerialEl && inputSerialEl.value) ? inputSerialEl.value.trim() : '';
 
-    if (fotoOptimBlob) {
-        formData.set('foto_equipo', fotoOptimBlob, 'foto_evidencia.jpg');
-        formData.delete('evidencia');
-        formData.delete('foto');
-    }
-
-    fetch(window.AppUrls.guardarSoplado, {
-        method: 'POST',
-        body: formData,
-        headers: {
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': csrfToken
+    const construirFormData = () => {
+        const formData = new FormData(form);
+        formData.set('placa', placaVal);
+        formData.set('placa_id', placaVal);
+        if (serialVal) {
+            formData.set('serial', serialVal);
         }
-    })
-    .then(r => r.json())
-    .then(data => {
+
+        if (fotoOptimBlob) {
+            formData.set('foto_equipo', fotoOptimBlob, 'foto_evidencia.jpg');
+            formData.delete('evidencia');
+            formData.delete('foto');
+        }
+
+        return formData;
+    };
+
+    try {
+        const { data } = await window.CsrfHelper.postConReintentoCsrf(
+            window.AppUrls.guardarSoplado,
+            construirFormData,
+            {
+                form: form,
+                refreshUrl: window.AppUrls.refreshCsrf,
+                onReintento: () => {
+                    btnSubmit.innerHTML = '<i class="fa-solid fa-rotate fa-spin me-1"></i> Sincronizando sesión...';
+                }
+            }
+        );
+
         if (data.status === 'success' || data.message === 'Guardado correctamente') {
             mostrarModal('<i class="fa-solid fa-circle-check text-success"></i>', '¡Guardado con éxito!', data.message || 'El registro y la foto se han guardado correctamente.');
             form.reset();
@@ -186,19 +192,20 @@ async function enviarFormulario() {
             const feedbackDiv = document.getElementById('inventario_feedback');
             if (feedbackDiv) feedbackDiv.innerHTML = '';
         } else {
-            mostrarModal('<i class="fa-solid fa-circle-xmark text-danger"></i>', 'Error al guardar', data.message || 'Ocurrió un error al guardar.');
+            mostrarModal('<i class="fa-solid fa-circle-xmark text-danger"></i>', 'Error al guardar', data.error || data.message || 'Ocurrió un error al guardar.');
         }
-    })
-    .catch(() => {
-        mostrarModal('<i class="fa-solid fa-triangle-exclamation text-warning"></i>', 'Error de red', 'Ocurrió un error procesando el registro.');
-    })
-    .finally(() => {
+    } catch (err) {
+        mostrarModal('<i class="fa-solid fa-triangle-exclamation text-warning"></i>', 'Aviso del sistema', (err && err.message) ? err.message : 'Ocurrió un error procesando el registro.');
+    } finally {
         btnSubmit.disabled = false;
         btnSubmit.innerHTML = '<i class="fa-solid fa-floppy-disk me-1"></i> Guardar Registro de Soplado';
-    });
+    }
 }
 
 document.addEventListener('DOMContentLoaded', function() {
+    if (window.CsrfHelper) {
+        window.CsrfHelper.iniciarHeartbeat(window.AppUrls && window.AppUrls.refreshCsrf);
+    }
     const maquinaContenia = document.getElementById('maquina_contenia');
     const contenedorGel   = document.getElementById('contenedor_gel_cucarachas');
     const selectGel       = document.getElementById('gel_cucarachas');

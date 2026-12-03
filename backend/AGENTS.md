@@ -4,7 +4,6 @@
 - Backend: Laravel 11 (PHP 8.3+) sobre Laragon en Windows.
 - Base de Datos: PostgreSQL (BD: `diagnostico_cpus`, esquema: `public`).
 - Modelado: Migraciones nativas y modelos Eloquent de Laravel.
-- Microservicio IA: Python (FastAPI / Uvicorn) en `services/ai-worker/`.
 - Frontend: Vistas Blade con Bootstrap y JavaScript nativo.
 
 ## Principios de Diseño y Buenas Prácticas
@@ -32,9 +31,6 @@
    - Utilizar siempre rutas nombradas: `route('nombre.ruta')`.
 5. **Manejo de Imágenes y Evidencias**:
    - Respetar la estructura de guardado establecida (`public/uploads` o `storage/app/public/`) y persistir únicamente rutas relativas en la base de datos.
-6. **Microservicio FastAPI (`services/ai-worker`)**:
-   - Mantener el worker en un proceso independiente.
-   - La comunicación desde Laravel hacia FastAPI se realiza mediante peticiones HTTP asíncronas (`Http::timeout(...)`).
 
 ## Idioma y Respuestas
 - Todo el código comentado, documentación y respuestas del agente deben ser en español.

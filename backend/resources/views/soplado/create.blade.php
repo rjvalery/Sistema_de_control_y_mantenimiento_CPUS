@@ -138,8 +138,10 @@
 <script>
     window.AppUrls = {
         buscarEquipo: '{{ route("inventario.buscar") }}',
-        guardarSoplado: '{{ route("soplado.store") }}'
+        guardarSoplado: '{{ route("soplado.store") }}',
+        refreshCsrf: '{{ route("csrf.refresh") }}'
     };
 </script>
+<script src="{{ asset('assets/js/csrf_helper.js') }}?v={{ time() }}"></script>
 <script src="{{ asset('assets/js/soplado_formulario.js') }}?v={{ time() }}"></script>
 @endsection
