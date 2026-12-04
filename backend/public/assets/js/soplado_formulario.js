@@ -1,43 +1,116 @@
 let fotoOptimBlob = null;
 let optimizacionPromesa = null;
+let previewObjectUrl = null;
+let sopladoBloqueado = false;
+let mensajeBloqueoSoplado = '';
+
+function revocarPreviewUrl() {
+    if (previewObjectUrl) {
+        try {
+            URL.revokeObjectURL(previewObjectUrl);
+        } catch (e) {}
+        previewObjectUrl = null;
+    }
+}
+
+function toggleGelCucarachas() {
+    const contenedorGel = document.getElementById('contenedor_gel_cucarachas');
+    const gelSi = document.getElementById('gel_si');
+    const gelNo = document.getElementById('gel_no');
+    if (!contenedorGel) return;
+
+    const seleccionada = document.querySelector('input[name="maquina_contenia"]:checked');
+    const esCucaracha = Boolean(seleccionada && seleccionada.value === 'Cucaracha');
+
+    if (esCucaracha) {
+        contenedorGel.classList.remove('d-none');
+        [gelSi, gelNo].forEach(function (radio) {
+            if (radio) {
+                radio.disabled = false;
+                radio.required = true;
+            }
+        });
+    } else {
+        contenedorGel.classList.add('d-none');
+        [gelSi, gelNo].forEach(function (radio) {
+            if (radio) {
+                radio.checked = false;
+                radio.required = false;
+                radio.disabled = true;
+            }
+        });
+    }
+}
+
+function limpiarPrevisualizacion() {
+    const principal = document.getElementById('foto_equipo');
+    const previewContainer = document.getElementById('preview-container');
+    const preview = document.getElementById('preview');
+    const uploadPlaceholder = document.getElementById('upload-placeholder');
+    const uploadLabel = document.getElementById('upload-label');
+
+    revocarPreviewUrl();
+    fotoOptimBlob = null;
+    optimizacionPromesa = null;
+
+    if (principal) {
+        principal.value = '';
+        principal.required = true;
+    }
+    if (preview) {
+        preview.src = '';
+    }
+    if (previewContainer) {
+        previewContainer.classList.add('d-none');
+    }
+    if (uploadPlaceholder) {
+        uploadPlaceholder.classList.remove('d-none');
+    }
+    if (uploadLabel) {
+        uploadLabel.innerHTML = 'Adjuntar evidencia <span class="text-danger">*</span>';
+    }
+}
 
 function manejarSeleccionFotoSoplado(input) {
-    if (!input.files || !input.files[0]) return;
-    
-    const file = input.files[0];
-    const principal = document.getElementById('foto_equipo');
-    
-    if (principal) {
-        principal.required = false;
-        try {
-            if (window.DataTransfer) {
-                const dt = new DataTransfer();
-                dt.items.add(file);
-                principal.files = dt.files;
-            }
-        } catch (e) {}
+    if (!input || !input.files || !input.files[0]) {
+        limpiarPrevisualizacion();
+        return;
     }
-    
+
+    const file = input.files[0];
+    if (file.type && !file.type.startsWith('image/')) {
+        limpiarPrevisualizacion();
+        mostrarModal('<i class="fa-solid fa-triangle-exclamation text-warning"></i>', 'Archivo no válido', 'Por favor selecciona una imagen válida (JPG, PNG o WEBP).');
+        return;
+    }
+
     optimizarImagen(file);
-    
-    input.value = '';
 }
 
 function optimizarImagen(file) {
     const previewContainer = document.getElementById('preview-container');
     const preview = document.getElementById('preview');
+    const uploadPlaceholder = document.getElementById('upload-placeholder');
     const uploadLabel = document.getElementById('upload-label');
 
     if (!file) {
-        fotoOptimBlob = null;
-        optimizacionPromesa = null;
+        limpiarPrevisualizacion();
         return;
     }
 
+    revocarPreviewUrl();
     const instantUrl = URL.createObjectURL(file);
-    preview.src = instantUrl;
-    previewContainer.classList.remove('d-none');
-    uploadLabel.innerHTML = '<span class="spinner-border spinner-border-sm text-primary me-1"></span> Optimizando peso en segundo plano...';
+    previewObjectUrl = instantUrl;
+
+    if (preview) {
+        preview.src = instantUrl;
+    }
+    if (uploadPlaceholder) {
+        uploadPlaceholder.classList.add('d-none');
+    }
+    if (previewContainer) {
+        previewContainer.classList.remove('d-none');
+    }
 
     optimizacionPromesa = (async () => {
         try {
@@ -104,14 +177,20 @@ function optimizarImagen(file) {
 
             if (blob) {
                 fotoOptimBlob = blob;
-                uploadLabel.innerHTML = `<i class="fa-solid fa-circle-check text-success me-1"></i> Foto lista (${(blob.size / 1024).toFixed(0)} KB)`;
+                if (uploadLabel) {
+                    uploadLabel.innerHTML = `<i class="fa-solid fa-circle-check text-success me-1"></i> Foto lista (${(blob.size / 1024).toFixed(0)} KB)`;
+                }
             } else {
                 fotoOptimBlob = file;
-                uploadLabel.innerHTML = '<i class="fa-solid fa-circle-check text-success me-1"></i> Foto cargada.';
+                if (uploadLabel) {
+                    uploadLabel.innerHTML = '<i class="fa-solid fa-circle-check text-success me-1"></i> Foto cargada.';
+                }
             }
         } catch (err) {
             fotoOptimBlob = file;
-            uploadLabel.innerHTML = '<i class="fa-solid fa-circle-check text-success me-1"></i> Foto lista.';
+            if (uploadLabel) {
+                uploadLabel.innerHTML = '<i class="fa-solid fa-circle-check text-success me-1"></i> Foto lista.';
+            }
         }
         return fotoOptimBlob;
     })();
@@ -125,6 +204,15 @@ function mostrarModal(icono, titulo, mensaje) {
 }
 
 async function enviarFormulario() {
+    if (sopladoBloqueado) {
+        mostrarModal(
+            '<i class="fa-solid fa-ban text-danger"></i>',
+            'Soplado no autorizado',
+            mensajeBloqueoSoplado || 'En diagnóstico no se indicó que este equipo debiera ser soplado o requerir cambio de pasta térmica.'
+        );
+        return;
+    }
+
     const form = document.getElementById('formSoplado');
     if (!form.checkValidity()) {
         form.reportValidity();
@@ -164,7 +252,7 @@ async function enviarFormulario() {
     };
 
     try {
-        const { data } = await window.CsrfHelper.postConReintentoCsrf(
+        const { response, data } = await window.CsrfHelper.postConReintentoCsrf(
             window.AppUrls.guardarSoplado,
             construirFormData,
             {
@@ -176,28 +264,57 @@ async function enviarFormulario() {
             }
         );
 
-        if (data.status === 'success' || data.message === 'Guardado correctamente') {
-            mostrarModal('<i class="fa-solid fa-circle-check text-success"></i>', '¡Guardado con éxito!', data.message || 'El registro y la foto se han guardado correctamente.');
+        if (response.status === 422) {
+            let detalle = data.message || 'Verifica los campos obligatorios del formulario.';
+            if (data.errors && typeof data.errors === 'object') {
+                const mensajes = Object.values(data.errors).flat().filter(Boolean);
+                if (mensajes.length > 0) {
+                    detalle = mensajes.join(' ');
+                }
+            }
+            mostrarModal('<i class="fa-solid fa-triangle-exclamation text-warning"></i>', 'Datos incompletos o inválidos', detalle);
+            return;
+        }
+
+        if (response.ok && (data.status === 'success' || data.message === 'Guardado correctamente')) {
+            const analistaEl = document.getElementById('nombre_analista');
+            const analistaPrevio = analistaEl ? analistaEl.value : '';
+
             form.reset();
-            fotoOptimBlob = null;
-            optimizacionPromesa = null;
-            const principal = document.getElementById('foto_equipo');
-            if (principal) principal.required = true;
-            const contenedorGel = document.getElementById('contenedor_gel_cucarachas');
-            const selectGel = document.getElementById('gel_cucarachas');
-            if (contenedorGel) contenedorGel.classList.add('d-none');
-            if (selectGel) { selectGel.required = false; selectGel.value = ''; }
-            document.getElementById('preview-container').classList.add('d-none');
-            document.getElementById('upload-label').innerText = 'Adjunta o captura la foto del equipo.';
+            if (analistaEl && analistaPrevio) {
+                analistaEl.value = analistaPrevio;
+            }
+            toggleGelCucarachas();
+            limpiarPrevisualizacion();
+
+            const inputSerial = document.getElementById('serial');
+            if (inputSerial) inputSerial.value = '';
+            const inputTraslado = document.getElementById('num_traslado');
+            if (inputTraslado) {
+                inputTraslado.dataset.manual = 'false';
+                inputTraslado.dataset.autofilled = 'false';
+            }
             const feedbackDiv = document.getElementById('inventario_feedback');
             if (feedbackDiv) feedbackDiv.innerHTML = '';
+            sopladoBloqueado = false;
+            mensajeBloqueoSoplado = '';
+
+            const modalEl = document.getElementById('modalEmergente');
+            if (modalEl && placaInputEl) {
+                modalEl.addEventListener('hidden.bs.modal', function enfocarPlaca() {
+                    placaInputEl.focus();
+                }, { once: true });
+            }
+
+            mostrarModal('<i class="fa-solid fa-circle-check text-success"></i>', '¡Guardado con éxito!', data.message || 'El registro y la foto se han guardado correctamente.');
+            if (placaInputEl) placaInputEl.focus();
         } else {
             mostrarModal('<i class="fa-solid fa-circle-xmark text-danger"></i>', 'Error al guardar', data.error || data.message || 'Ocurrió un error al guardar.');
         }
     } catch (err) {
         mostrarModal('<i class="fa-solid fa-triangle-exclamation text-warning"></i>', 'Aviso del sistema', (err && err.message) ? err.message : 'Ocurrió un error procesando el registro.');
     } finally {
-        btnSubmit.disabled = false;
+        btnSubmit.disabled = sopladoBloqueado;
         btnSubmit.innerHTML = '<i class="fa-solid fa-floppy-disk me-1"></i> Guardar Registro de Soplado';
     }
 }
@@ -206,25 +323,13 @@ document.addEventListener('DOMContentLoaded', function() {
     if (window.CsrfHelper) {
         window.CsrfHelper.iniciarHeartbeat(window.AppUrls && window.AppUrls.refreshCsrf);
     }
-    const maquinaContenia = document.getElementById('maquina_contenia');
-    const contenedorGel   = document.getElementById('contenedor_gel_cucarachas');
-    const selectGel       = document.getElementById('gel_cucarachas');
-    const formSoplado     = document.getElementById('formSoplado');
+    const radiosMaquina = document.querySelectorAll('input[name="maquina_contenia"]');
+    const formSoplado   = document.getElementById('formSoplado');
 
-    function toggleGelCucarachas() {
-        if (!maquinaContenia || !contenedorGel || !selectGel) return;
-        if (maquinaContenia.value === 'Cucaracha') {
-            contenedorGel.classList.remove('d-none');
-            selectGel.required = true;
-        } else {
-            contenedorGel.classList.add('d-none');
-            selectGel.required = false;
-            selectGel.value = '';
-        }
-    }
-
-    if (maquinaContenia) {
-        maquinaContenia.addEventListener('change', toggleGelCucarachas);
+    if (radiosMaquina.length > 0) {
+        radiosMaquina.forEach(function (radio) {
+            radio.addEventListener('change', toggleGelCucarachas);
+        });
         toggleGelCucarachas();
     }
 
@@ -232,6 +337,7 @@ document.addEventListener('DOMContentLoaded', function() {
         formSoplado.addEventListener('reset', function() {
             setTimeout(function() {
                 toggleGelCucarachas();
+                limpiarPrevisualizacion();
                 const inputSerial = document.getElementById('serial');
                 if (inputSerial) inputSerial.value = '';
             }, 0);
@@ -264,6 +370,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     inputTraslado.value = '';
                     inputTraslado.dataset.autofilled = 'false';
                 }
+                sopladoBloqueado = false;
+                mensajeBloqueoSoplado = '';
+                const btnGuardar = document.getElementById('btnGuardar');
+                if (btnGuardar) btnGuardar.disabled = false;
                 return;
             }
 
@@ -275,6 +385,34 @@ document.addEventListener('DOMContentLoaded', function() {
                     .then(res => {
                         if (spinnerPlaca) spinnerPlaca.classList.add('d-none');
                         if (!feedbackDiv) return;
+
+                        const btnGuardar = document.getElementById('btnGuardar');
+
+                        // Candado estricto de Máquina de Estados para Soplado
+                        if (res.puede_soplar === false) {
+                            sopladoBloqueado = true;
+                            mensajeBloqueoSoplado = res.mensaje_soplado || 'En diagnóstico no se indicó que este equipo debiera ser soplado o requerir cambio de pasta térmica.';
+                            if (btnGuardar) btnGuardar.disabled = true;
+
+                            const eqBloq = res.equipo || null;
+                            const inputSerial = document.getElementById('serial');
+                            if (inputSerial) inputSerial.value = (eqBloq && eqBloq.serial) ? eqBloq.serial : '';
+
+                            feedbackDiv.innerHTML = `
+                                <div class="alert alert-danger py-2 px-3 mb-0 small border-danger shadow-sm">
+                                    <div class="d-flex align-items-center mb-1">
+                                        <i class="fa-solid fa-ban text-danger me-2 fs-5"></i>
+                                        <strong>Registro bloqueado en Estación de Soplado</strong>
+                                    </div>
+                                    <div class="text-dark fw-semibold">${escapeHtml(mensajeBloqueoSoplado)}</div>
+                                </div>
+                            `;
+                            return;
+                        }
+
+                        sopladoBloqueado = false;
+                        mensajeBloqueoSoplado = '';
+                        if (btnGuardar) btnGuardar.disabled = false;
 
                         if (res.encontrado && res.equipo) {
                             const eq = res.equipo;

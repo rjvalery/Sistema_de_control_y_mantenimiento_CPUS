@@ -22,6 +22,8 @@ class Equipo extends Model
         'tipo_gestion',
         'energiza',
         'da_video',
+        'estado_limpieza',
+        'requiere_pasta_termica',
         'estado_actual',
         'que_va_intervenir',
         'origen_pieza',

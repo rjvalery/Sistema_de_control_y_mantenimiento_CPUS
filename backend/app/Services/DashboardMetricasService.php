@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Enums\EstadoActivo;
 use App\Models\DiademaLote;
 use App\Models\Equipo;
 use App\Models\GarantiaPortatil;
 use App\Models\InventarioGeneral;
+use App\Models\MetaModulo;
 use App\Models\MonitorRegistro;
 use App\Models\SopladoRegistro;
 use App\Models\Usuario;
@@ -68,6 +70,24 @@ class DashboardMetricasService
         // Se ejecuta por comando Artisan (SanearFechasInventario).
 
         $kpis = $this->calcularKpis($inicio, $fin, $filtroAnalistaNombre, $esRestringido, $nombreUsuario);
+        $estadosInventario = $this->calcularConteoPorEstadosCanonicos(
+            $inicio ? $inicio->toDateTimeString() : null,
+            $fin ? $fin->toDateTimeString() : null,
+            $esRestringido ? $nombreUsuario : $filtroAnalistaNombre
+        );
+        $rangoPersonalizado = (!empty(trim((string) $fechaDesdeParam)) || !empty(trim((string) $fechaHastaParam)));
+        $mapaMetas = MetaModulo::obtenerMapaActivas();
+        $diasHabiles = $this->calcularDiasHabiles($periodoStr, $inicio, $fin, $rangoPersonalizado);
+
+        $totalEstadosInventario = array_sum(array_column($estadosInventario, 'cantidad'));
+        $produccionPorAnalista = $this->calcularProduccionPorAnalista(
+            $moduloFiltro,
+            $inicio ? $inicio->toDateTimeString() : null,
+            $fin ? $fin->toDateTimeString() : null,
+            $esRestringido ? $nombreUsuario : $filtroAnalistaNombre,
+            $mapaMetas->get($moduloFiltro),
+            $diasHabiles
+        );
         $matriz = $this->obtenerMatrizIntervenciones($inicio, $fin, $filtroAnalistaNombre, $esRestringido, $nombreUsuario, $page, $user, $moduloFiltro);
         $deltaSemanal = $this->obtenerDeltaSemanal($filtroAnalistaNombre);
 
@@ -83,23 +103,43 @@ class DashboardMetricasService
             int $unicos,
             string $etiquetaUnicos,
             string $rutaBitacora
-        ) use ($metaDiaria, $diasPeriodo, $totalGlobalInterv, $kpis) {
+        ) use ($metaDiaria, $diasPeriodo, $totalGlobalInterv, $kpis, $mapaMetas, $periodoStr, $rangoPersonalizado, $diasHabiles) {
             $capacidad = $diasPeriodo ? $metaDiaria * $diasPeriodo : max($total, 1);
             $participacion = $kpis['totalIntervenciones'] > 0
                 ? round(($total / $totalGlobalInterv) * 100, 1)
                 : 0.0;
 
+            $metaObj = $mapaMetas->get($clave);
+            $metaActiva = (bool) ($metaObj && $metaObj->activo);
+            $metaPeriodo = 0;
+            $cumplimientoPct = 0.0;
+            $semaforo = 'danger';
+
+            if ($metaActiva) {
+                $metaPeriodo = (!$rangoPersonalizado && $periodoStr === 'mes')
+                    ? (int) $metaObj->meta_mensual
+                    : (int) ($metaObj->meta_diaria_global * $diasHabiles);
+                $metaPeriodo = max(1, $metaPeriodo);
+                $cumplimientoPct = round(($total / $metaPeriodo) * 100, 1);
+                $umbral = (int) ($metaObj->umbral_alerta ?: 80);
+                $semaforo = $cumplimientoPct >= 100 ? 'success' : ($cumplimientoPct >= $umbral ? 'warning' : 'danger');
+            }
+
             return [
-                'clave'           => $clave,
-                'nombre'          => $nombre,
-                'icono'           => $icono,
-                'total'           => $total,
-                'unicos'          => $unicos,
-                'etiqueta_unicos' => $etiquetaUnicos,
-                'participacion'   => $participacion,
-                'capacidad'       => $capacidad,
-                'pct'             => (int) min(100, round(($total / max($capacidad, 1)) * 100)),
-                'ruta'            => $rutaBitacora,
+                'clave'            => $clave,
+                'nombre'           => $nombre,
+                'icono'            => $icono,
+                'total'            => $total,
+                'unicos'           => $unicos,
+                'etiqueta_unicos'  => $etiquetaUnicos,
+                'participacion'    => $participacion,
+                'capacidad'        => $capacidad,
+                'pct'              => (int) min(100, round(($total / max($capacidad, 1)) * 100)),
+                'ruta'             => $rutaBitacora,
+                'meta_activa'      => $metaActiva,
+                'meta_periodo'     => $metaPeriodo,
+                'cumplimiento_pct' => $cumplimientoPct,
+                'semaforo'         => $semaforo,
             ];
         };
 
@@ -122,9 +162,263 @@ class DashboardMetricasService
             'analista_id'          => $analistaIdFiltro,
             'nombreAnalista'       => $filtroAnalistaNombre,
             'analistas'            => $analistasDisponibles,
-            'deltaSemanal'         => $deltaSemanal,
-            'lineas'               => $lineas,
+            'deltaSemanal'           => $deltaSemanal,
+            'lineas'                 => $lineas,
+            'estadosInventario'      => $estadosInventario,
+            'totalEstadosInventario' => $totalEstadosInventario,
+            'produccionPorAnalista'  => $produccionPorAnalista,
         ], $kpis, $matriz);
+    }
+
+    /**
+     * Calcula el conteo exacto de los 9 estados canónicos de EstadoActivo
+     * sobre inventario_general deduplicado de forma segura (sin colapsar seriales vacíos).
+     *
+     * - Estados de cola operativa (Pendiente Gestion, Pendiente Soplado, Pendiente Repuesto):
+     *   muestran el estado actual vivo del inventario (con filtro de analista si aplica).
+     * - Estados de cierre (Funcional, Reparado, Garantia, Novedad, Donacion, Baja):
+     *   respetan el rango de fechas ($inicioStr / $finStr) y analista cuando están activos,
+     *   y el total global cuando no hay filtro de fechas (Histórico).
+     */
+    public function calcularConteoPorEstadosCanonicos(?string $inicioStr = null, ?string $finStr = null, ?string $analistaFiltro = null): array
+    {
+        $subUltimoPorEquipo = function ($query) {
+            $query->select(DB::raw('MAX(id)'))
+                  ->from('inventario_general')
+                  ->groupBy(DB::raw("COALESCE(NULLIF(TRIM(serial), ''), NULLIF(TRIM(placa_id), ''), id)"));
+        };
+
+        $conteos = [];
+        foreach (EstadoActivo::cases() as $caso) {
+            $conteos[$caso->value] = 0;
+        }
+
+        // 1. Consulta viva (sin filtro de fechas) para estados de cola operativa
+        $qVivo = DB::table('inventario_general')
+            ->selectRaw('estado, COUNT(*) as total')
+            ->whereIn('id', $subUltimoPorEquipo);
+
+        if ($analistaFiltro) {
+            $qVivo->where(function ($q) use ($analistaFiltro) {
+                $q->where('analista_intervencion', $analistaFiltro)
+                  ->orWhere('usuario_cargue', $analistaFiltro);
+            });
+        }
+
+        $filasVivas = $qVivo->groupBy('estado')->get();
+        foreach ($filasVivas as $f) {
+            $canonico = EstadoActivo::normalizar($f->estado);
+            if ($canonico->esPendienteOperativo()) {
+                $conteos[$canonico->value] += (int) $f->total;
+            }
+        }
+
+        // 2. Consulta para estados de cierre (respeta fechas si están activas; si no, total global)
+        $qCierre = DB::table('inventario_general')
+            ->selectRaw('estado, COUNT(*) as total')
+            ->whereIn('id', $subUltimoPorEquipo);
+
+        if ($analistaFiltro) {
+            $qCierre->where(function ($q) use ($analistaFiltro) {
+                $q->where('analista_intervencion', $analistaFiltro)
+                  ->orWhere('usuario_cargue', $analistaFiltro);
+            });
+        }
+
+        if ($inicioStr && $finStr) {
+            $qCierre->whereRaw('COALESCE(fecha_intervencion, created_at) BETWEEN ? AND ?', [$inicioStr, $finStr]);
+        }
+
+        $filasCierre = $qCierre->groupBy('estado')->get();
+        foreach ($filasCierre as $f) {
+            $canonico = EstadoActivo::normalizar($f->estado);
+            if (!$canonico->esPendienteOperativo()) {
+                $conteos[$canonico->value] += (int) $f->total;
+            }
+        }
+
+        $metaVisual = [
+            EstadoActivo::PENDIENTE_GESTION->value => [
+                'label'   => 'Pendiente Gestión',
+                'icono'   => 'fa-hourglass-half',
+                'color'   => '#334155',
+                'bg'      => '#F1F5F9',
+                'border'  => '#CBD5E1',
+                'es_cola' => true,
+            ],
+            EstadoActivo::PENDIENTE_SOPLADO->value => [
+                'label'   => 'Pendiente Soplado',
+                'icono'   => 'fa-wind',
+                'color'   => '#0369A1',
+                'bg'      => '#E0F2FE',
+                'border'  => '#7DD3FC',
+                'es_cola' => true,
+            ],
+            EstadoActivo::PENDIENTE_REPUESTO->value => [
+                'label'   => 'Pendiente Repuesto',
+                'icono'   => 'fa-microchip',
+                'color'   => '#B45309',
+                'bg'      => '#FEF3C7',
+                'border'  => '#FCD34D',
+                'es_cola' => true,
+            ],
+            EstadoActivo::FUNCIONAL->value => [
+                'label'   => 'Funcional',
+                'icono'   => 'fa-circle-check',
+                'color'   => '#15803D',
+                'bg'      => '#DCFCE7',
+                'border'  => '#86EFAC',
+                'es_cola' => false,
+            ],
+            EstadoActivo::REPARADO->value => [
+                'label'   => 'Reparado',
+                'icono'   => 'fa-screwdriver-wrench',
+                'color'   => '#047857',
+                'bg'      => '#D1FAE5',
+                'border'  => '#6EE7B7',
+                'es_cola' => false,
+            ],
+            EstadoActivo::GARANTIA->value => [
+                'label'   => 'Garantía',
+                'icono'   => 'fa-shield-halved',
+                'color'   => '#B45309',
+                'bg'      => '#FEF3C7',
+                'border'  => '#FCD34D',
+                'es_cola' => false,
+            ],
+            EstadoActivo::NOVEDAD->value => [
+                'label'   => 'Novedad',
+                'icono'   => 'fa-triangle-exclamation',
+                'color'   => '#C2410C',
+                'bg'      => '#FFEDD5',
+                'border'  => '#FDBA74',
+                'es_cola' => false,
+            ],
+            EstadoActivo::DONACION->value => [
+                'label'   => 'Donación',
+                'icono'   => 'fa-hand-holding-heart',
+                'color'   => '#4338CA',
+                'bg'      => '#E0E7FF',
+                'border'  => '#A5B4FC',
+                'es_cola' => false,
+            ],
+            EstadoActivo::BAJA->value => [
+                'label'   => 'Baja',
+                'icono'   => 'fa-trash-can',
+                'color'   => '#B91C1C',
+                'bg'      => '#FEE2E2',
+                'border'  => '#FCA5A5',
+                'es_cola' => false,
+            ],
+        ];
+
+        $resultado = [];
+        foreach (EstadoActivo::cases() as $caso) {
+            $m = $metaVisual[$caso->value];
+            $resultado[] = [
+                'estado'     => $caso->value,
+                'label'      => $m['label'],
+                'cantidad'   => (int) ($conteos[$caso->value] ?? 0),
+                'icono'      => $m['icono'],
+                'color'      => $m['color'],
+                'bg'         => $m['bg'],
+                'border'     => $m['border'],
+                'badgeClass' => $caso->badgeClass(),
+                'es_cola'    => $m['es_cola'],
+                'url'        => route('inventario.index', ['estado' => $caso->value]),
+            ];
+        }
+
+        return $resultado;
+    }
+
+    /**
+     * Calcula los días hábiles del período consultado (mínimo 1).
+     */
+    private function calcularDiasHabiles(string $periodoStr, ?Carbon $inicio, ?Carbon $fin, bool $rangoPersonalizado): int
+    {
+        if ($rangoPersonalizado && $inicio && $fin) {
+            $dias = 0;
+            $cursor = $inicio->copy()->startOfDay();
+            $limite = $fin->copy()->startOfDay();
+            $maxIter = 1000;
+            while ($cursor->lte($limite) && $maxIter-- > 0) {
+                if (!$cursor->isWeekend()) {
+                    $dias++;
+                }
+                $cursor->addDay();
+            }
+            return max(1, $dias);
+        }
+
+        return self::DIAS_POR_PERIODO[$periodoStr] ?? 22;
+    }
+
+    /**
+     * Calcula la producción agrupada por analista para el módulo seleccionado,
+     * incluyendo meta proporcional y porcentaje de cumplimiento.
+     */
+    public function calcularProduccionPorAnalista(
+        string $modulo,
+        ?string $fechaDesde = null,
+        ?string $fechaHasta = null,
+        ?string $analistaRestringido = null,
+        ?MetaModulo $metaModulo = null,
+        int $diasHabiles = 1
+    ) {
+        if ($modulo === 'todos') {
+            return collect();
+        }
+
+        $tabla = match ($modulo) {
+            'cpu'        => 'equipos',
+            'soplado'    => 'soplado_registros',
+            'portatiles' => 'garantias_portatiles',
+            default      => null,
+        };
+
+        if (!$tabla) {
+            return collect();
+        }
+
+        $colFecha = match ($modulo) {
+            'cpu'        => 'fecha_creacion',
+            'soplado'    => $this->columnaFechaSoplado(),
+            'portatiles' => $this->columnaFechaPortatiles(),
+            default      => 'created_at',
+        };
+
+        $query = DB::table($tabla)
+            ->select('nombre_analista as analista', DB::raw('COUNT(*) as total'))
+            ->whereNotNull('nombre_analista')
+            ->where('nombre_analista', '!=', '');
+
+        if ($fechaDesde && $fechaHasta) {
+            $query->whereRaw("{$colFecha} BETWEEN ? AND ?", [$fechaDesde, $fechaHasta]);
+        }
+
+        if ($analistaRestringido) {
+            $query->where('nombre_analista', $analistaRestringido);
+        }
+
+        $metaActiva = (bool) ($metaModulo && $metaModulo->activo);
+        $metaAnalista = $metaActiva ? max(1, (int) $metaModulo->meta_diaria_analista * max(1, $diasHabiles)) : 0;
+        $umbral = $metaActiva ? (int) ($metaModulo->umbral_alerta ?: 80) : 80;
+
+        return $query
+            ->groupBy('nombre_analista')
+            ->havingRaw('COUNT(*) > 0')
+            ->orderByDesc('total')
+            ->get()
+            ->map(function ($row) use ($metaActiva, $metaAnalista, $umbral) {
+                $total = (int) $row->total;
+                $pct = ($metaActiva && $metaAnalista > 0) ? round(($total / $metaAnalista) * 100, 1) : 0.0;
+                $row->meta_activa      = $metaActiva;
+                $row->meta_analista    = $metaAnalista;
+                $row->cumplimiento_pct = $pct;
+                $row->semaforo         = $pct >= 100 ? 'success' : ($pct >= $umbral ? 'warning' : 'danger');
+                return $row;
+            });
     }
 
     private function columnaFechaSoplado(): string
@@ -221,11 +515,49 @@ class DashboardMetricasService
         $totalIntervenidos = $intervenidosQuery->count();
         $totalIntervenidosGlobal = $intervenidosGlobalQuery->count();
 
-        $qPendBaja = InventarioGeneral::query()->where(function ($q) {
-            $q->where(function ($p) {
-                $p->where('intervenido', 0)->orWhereNull('intervenido');
-            })->orWhereIn(DB::raw('UPPER(TRIM(estado))'), ['BAJA', 'DADO DE BAJA', 'DESCARTE', 'SCRAP', '1']);
-        });
+        $subUltimoPorEquipo = function ($query) {
+            $query->select(DB::raw('MAX(id)'))
+                  ->from('inventario_general')
+                  ->groupBy(DB::raw("COALESCE(NULLIF(TRIM(serial), ''), NULLIF(TRIM(placa_id), ''), id)"));
+        };
+
+        $valsPendGestion = EstadoActivo::valoresDbPorCategoria('pendientes_gestion');
+        $qPendGestion = InventarioGeneral::query()
+            ->whereIn('id', $subUltimoPorEquipo)
+            ->where(function ($q) use ($valsPendGestion) {
+                $q->whereIn(DB::raw('UPPER(TRIM(estado))'), $valsPendGestion)
+                  ->orWhere(function ($p) {
+                      $p->where(function ($e) {
+                          $e->whereNull('estado')->orWhereRaw("TRIM(estado) = ''");
+                      })->where(function ($i) {
+                          $i->where('intervenido', 0)->orWhereNull('intervenido');
+                      });
+                  });
+            });
+        if ($analistaFiltro) {
+            $qPendGestion->where(function ($q) use ($analistaFiltro) {
+                $q->where('analista_intervencion', $analistaFiltro)->orWhere('usuario_cargue', $analistaFiltro);
+            });
+        }
+        $totalPendientesGestion = $qPendGestion->count();
+
+        $valsPendRepuesto = EstadoActivo::valoresDbPorCategoria('pendiente_repuesto');
+        $qPendRepuesto = InventarioGeneral::query()
+            ->whereIn('id', $subUltimoPorEquipo)
+            ->whereIn(DB::raw('UPPER(TRIM(estado))'), $valsPendRepuesto);
+        if ($analistaFiltro) {
+            $qPendRepuesto->where('analista_intervencion', $analistaFiltro);
+        }
+        $totalPendientesRepuesto = $qPendRepuesto->count();
+
+        $valsPendBaja = EstadoActivo::valoresDbPorCategoria('pendientes_baja');
+        $qPendBaja = InventarioGeneral::query()
+            ->whereIn('id', $subUltimoPorEquipo)
+            ->where(function ($q) use ($valsPendBaja) {
+                $q->where(function ($p) {
+                    $p->where('intervenido', 0)->orWhereNull('intervenido');
+                })->orWhereIn(DB::raw('UPPER(TRIM(estado))'), $valsPendBaja);
+            });
         if ($analistaFiltro) {
             $qPendBaja->where(function ($q) use ($analistaFiltro) {
                 $q->where('analista_intervencion', $analistaFiltro)->orWhere('usuario_cargue', $analistaFiltro);
@@ -233,14 +565,25 @@ class DashboardMetricasService
         }
         $totalPendientesBaja = $qPendBaja->count();
 
+        $valsPendSoplado = EstadoActivo::valoresDbPorCategoria('pendiente_soplado');
+        $qPendSoplado = InventarioGeneral::query()
+            ->whereIn('id', $subUltimoPorEquipo)
+            ->whereIn(DB::raw('UPPER(TRIM(estado))'), $valsPendSoplado);
+        if ($analistaFiltro) {
+            $qPendSoplado->where('analista_intervencion', $analistaFiltro);
+        }
+        $totalPendientesSoplado = $qPendSoplado->count();
+
         $trasladosQuery = InventarioGeneral::whereNotNull('num_traslado')->where('num_traslado', '!=', '');
         if ($analistaFiltro) {
             $trasladosQuery->where('analista_intervencion', $analistaFiltro);
         }
         $totalTraslados = $trasladosQuery->distinct('num_traslado')->count('num_traslado');
 
+        $valsBaja = EstadoActivo::valoresDbPorCategoria('baja');
         $qBaja = InventarioGeneral::query()
-            ->whereIn(DB::raw('UPPER(TRIM(estado))'), ['BAJA', 'DADO DE BAJA', 'DESCARTE', 'SCRAP', '1']);
+            ->whereIn('id', $subUltimoPorEquipo)
+            ->whereIn(DB::raw('UPPER(TRIM(estado))'), $valsBaja);
 
         if ($analistaFiltro) {
             $qBaja->where('analista_intervencion', $analistaFiltro);
@@ -249,12 +592,6 @@ class DashboardMetricasService
         if ($inicioStr && $finStr) {
             $qBaja->whereRaw('COALESCE(fecha_intervencion, created_at) BETWEEN ? AND ?', [$inicioStr, $finStr]);
         }
-
-        $qBaja->whereIn('id', function ($query) {
-            $query->select(DB::raw('MAX(id)'))
-                  ->from('inventario_general')
-                  ->groupBy(DB::raw('COALESCE(serial, placa_id)'));
-        });
 
         $totalBaja = $qBaja->count();
 
@@ -340,9 +677,12 @@ class DashboardMetricasService
             'porcMn'               => $totalIntervenciones > 0 ? round(($totalMonitores / $totalIntervenciones) * 100, 1) : 0,
             'porcDd'               => $totalIntervenciones > 0 ? round(($totalDiademas / $totalIntervenciones) * 100, 1) : 0,
             'totalTraslados'       => $totalTraslados,
-            'totalAnalistas'       => Usuario::where('rol', 'analista')->where('activo', true)->count(),
-            'analistasActivosHoy'  => $analistasActivosHoy,
-            'totalBaja'            => $totalBaja,
+            'totalAnalistas'          => Usuario::where('rol', 'analista')->where('activo', true)->count(),
+            'analistasActivosHoy'     => $analistasActivosHoy,
+            'totalBaja'               => $totalBaja,
+            'totalPendientesGestion'  => $totalPendientesGestion,
+            'totalPendientesSoplado'  => $totalPendientesSoplado,
+            'totalPendientesRepuesto' => $totalPendientesRepuesto,
             'statsInventario'      => [
                 'total_cargados'            => $totalCargados,
                 'total_cargados_global'     => $totalCargadosGlobal,

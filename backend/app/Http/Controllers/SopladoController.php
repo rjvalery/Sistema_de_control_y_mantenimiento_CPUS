@@ -2,14 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\EstadoActivo;
 use App\Models\SopladoRegistro;
 use App\Models\InventarioGeneral;
 use App\Http\Requests\StoreSopladoRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use App\Services\MaquinaEstadosService;
 use App\Services\UploadService;
 use App\Traits\FiltraPorPeriodoYPermiso;
+use DomainException;
 use Exception;
 
 class SopladoController extends Controller
@@ -76,6 +79,19 @@ class SopladoController extends Controller
             }
         }
 
+        // Candado estricto de máquina de estados: solo equipos en Pendiente Soplado
+        $maquinaEstados = app(MaquinaEstadosService::class);
+        $verificacion = $maquinaEstados->puedeIngresarASoplado($placaFinal);
+        if (!$verificacion['permitido']) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'message' => $verificacion['mensaje'],
+                    'errors'  => ['placa_id' => [$verificacion['mensaje']]],
+                ], 422);
+            }
+            return back()->withInput()->with('error', $verificacion['mensaje']);
+        }
+
         $fotoRuta = UploadService::procesarSubidaFisica($request, 'soplado', $placaFinal);
 
         $user = auth()->user();
@@ -87,7 +103,7 @@ class SopladoController extends Controller
         $gelCucarachas = ($maquinaContenia === 'Cucaracha') ? ($request->gel_cucarachas ?: 'No') : 'No';
 
         try {
-            DB::transaction(function () use ($request, $fotoRuta, $nombreAnalista, $maquinaContenia, $gelCucarachas, $placaFinal, $serialFinal) {
+            DB::transaction(function () use ($request, $fotoRuta, $nombreAnalista, $maquinaContenia, $gelCucarachas, $placaFinal, $serialFinal, $maquinaEstados) {
                 $registro = SopladoRegistro::create([
                     'nombre_analista'  => $nombreAnalista,
                     'num_traslado'     => $request->num_traslado,
@@ -107,20 +123,33 @@ class SopladoController extends Controller
                     'created_at'       => now(),
                 ]);
 
-                app(\App\Services\InventarioService::class)->marcarComoIntervenido(
-                    $placaFinal,
-                    'soplado',
-                    $nombreAnalista,
-                    $request->num_traslado,
-                    $serialFinal
-                );
+                $nuevoEstado = $maquinaEstados->resolverEstadoDesdeModulo('soplado', [], EstadoActivo::PENDIENTE_SOPLADO);
+
+                $maquinaEstados->transicionar($placaFinal, $nuevoEstado, [
+                    'modulo_clave' => 'soplado',
+                    'modulo'       => 'soplado',
+                    'analista'     => $nombreAnalista,
+                    'num_traslado' => $request->num_traslado,
+                    'serial'       => $serialFinal,
+                ]);
             });
 
             if ($request->ajax() || $request->wantsJson()) {
-                return response()->json(['message' => 'Guardado correctamente']);
+                return response()->json([
+                    'message'       => 'Guardado correctamente',
+                    'estado_activo' => EstadoActivo::FUNCIONAL->value,
+                ]);
             }
             return redirect()->route('soplado.create')->with('msg', 'Guardado correctamente');
 
+        } catch (DomainException $e) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'message' => $e->getMessage(),
+                    'errors'  => ['placa_id' => [$e->getMessage()]],
+                ], 422);
+            }
+            return back()->withInput()->with('error', $e->getMessage());
         } catch (Exception $e) {
             if ($request->ajax() || $request->wantsJson()) {
                 return response()->json(['error' => 'Error: ' . $e->getMessage()], 500);

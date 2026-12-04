@@ -152,6 +152,13 @@ class RbacService
                     'descripcion' => 'Permite ver estadísticas consolidadas y selector de analistas en el dashboard'
                 ],
             ],
+            'Metas Operativas' => [
+                [
+                    'slug' => 'metas.configurar',
+                    'nombre' => 'Configurar metas por módulo',
+                    'descripcion' => 'Permite administrar metas diarias, mensuales y umbrales de cumplimiento por módulo operativo'
+                ],
+            ],
         ];
     }
 

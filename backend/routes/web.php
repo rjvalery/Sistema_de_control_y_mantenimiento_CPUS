@@ -36,6 +36,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/inventario', [\App\Http\Controllers\InventarioController::class, 'index'])->name('inventario.index');
         Route::get('/inventario/sincronizar', [\App\Http\Controllers\InventarioController::class, 'sincronizar'])->name('inventario.sincronizar');
         Route::get('/inventario/{id}', [\App\Http\Controllers\InventarioController::class, 'show'])->name('inventario.show')->where('id', '[0-9]+');
+        Route::post('/inventario/{id}/estado', [\App\Http\Controllers\InventarioController::class, 'actualizarEstado'])->name('inventario.actualizar_estado')->where('id', '[0-9]+');
     });
 
     // Módulo Cargue Masivo (Control de acceso restringido a admin/supervisores)
@@ -93,6 +94,12 @@ Route::middleware('auth')->group(function () {
     Route::middleware('can:trazabilidad.ver')->group(function () {
         Route::get('/trazabilidad', [\App\Http\Controllers\TrazabilidadController::class, 'index'])->name('trazabilidad.index');
         Route::get('/trazabilidad/buscar', [\App\Http\Controllers\TrazabilidadController::class, 'buscar'])->name('trazabilidad.buscar');
+    });
+
+    // Configuración de Metas por Módulo
+    Route::middleware('can:metas.configurar')->group(function () {
+        Route::get('/configuracion/metas', [\App\Http\Controllers\MetaModuloController::class, 'index'])->name('metas.index');
+        Route::post('/configuracion/metas', [\App\Http\Controllers\MetaModuloController::class, 'update'])->name('metas.update');
     });
 
     // Módulo de Reacondicionamiento de Monitores

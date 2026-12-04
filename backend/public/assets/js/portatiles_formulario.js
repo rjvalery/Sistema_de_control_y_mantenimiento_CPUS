@@ -1,333 +1,269 @@
 let fotoOptimBlob = null;
 let optimizacionPromesa = null;
-
-function manejarSeleccionFotoPortatil(input) {
-    if (!input.files || !input.files[0]) return;
-    const file = input.files[0];
-    const principal = document.getElementById('foto_equipo');
-    if (principal) {
-        principal.required = false;
-        try {
-            if (window.DataTransfer) {
-                const dt = new DataTransfer();
-                dt.items.add(file);
-                principal.files = dt.files;
-            }
-        } catch (e) {}
-    }
-    optimizarImagenPortatil(file);
-    input.value = '';
-}
-
-function optimizarImagenPortatil(file) {
-    const previewContainer = document.getElementById('preview-container');
-    const preview = document.getElementById('preview');
-    const uploadLabel = document.getElementById('upload-label');
-
-    if (!file) {
-        fotoOptimBlob = null;
-        optimizacionPromesa = null;
-        return;
-    }
-
-    const instantUrl = URL.createObjectURL(file);
-    if (preview) preview.src = instantUrl;
-    if (previewContainer) previewContainer.classList.remove('d-none');
-    if (uploadLabel) uploadLabel.innerHTML = '<span class="spinner-border spinner-border-sm text-primary me-1"></span> Optimizando peso...';
-
-    optimizacionPromesa = (async () => {
-        try {
-            const maxDim = 1200;
-            const blob = await new Promise((resolve) => {
-                // Si createImageBitmap está disponible
-                if ('createImageBitmap' in window) {
-                    createImageBitmap(file, { resizeWidth: maxDim, resizeQuality: 'medium' })
-                        .then(bitmap => {
-                            const canvas = document.createElement('canvas');
-                            canvas.width = bitmap.width;
-                            canvas.height = bitmap.height;
-                            const ctx = canvas.getContext('2d');
-                            ctx.drawImage(bitmap, 0, 0);
-                            bitmap.close();
-                            canvas.toBlob(b => resolve(b || file), 'image/jpeg', 0.70);
-                        })
-                        .catch(() => fallbackConImage());
-                } else {
-                    fallbackConImage();
-                }
-
-                function fallbackConImage() {
-                    const reader = new FileReader();
-                    reader.onload = function(e) {
-                        const img = new Image();
-                        img.onload = function() {
-                            let w = img.width;
-                            let h = img.height;
-                            if (w > maxDim || h > maxDim) {
-                                if (w > h) {
-                                    h = Math.round((h * maxDim) / w);
-                                    w = maxDim;
-                                } else {
-                                    w = Math.round((w * maxDim) / h);
-                                    h = maxDim;
-                                }
-                            }
-                            const canvas = document.createElement('canvas');
-                            canvas.width = w;
-                            canvas.height = h;
-                            const ctx = canvas.getContext('2d');
-                            ctx.drawImage(img, 0, 0, w, h);
-                            canvas.toBlob(b => resolve(b || file), 'image/jpeg', 0.70);
-                        };
-                        img.onerror = () => resolve(file);
-                        img.src = e.target.result;
-                    };
-                    reader.onerror = () => resolve(file);
-                    reader.readAsDataURL(file);
-                }
-            });
-
-            if (blob && blob.size > 0) {
-                fotoOptimBlob = blob;
-                const kb = (blob.size / 1024).toFixed(0);
-                if (uploadLabel) uploadLabel.innerHTML = `<i class="fa-solid fa-circle-check text-success me-1"></i> Foto lista (${kb} KB)`;
-            } else {
-                fotoOptimBlob = file;
-                if (uploadLabel) uploadLabel.innerHTML = '<i class="fa-solid fa-circle-check text-success me-1"></i> Foto cargada.';
-            }
-        } catch (err) {
-            fotoOptimBlob = file;
-        }
-        return fotoOptimBlob;
-    })();
-}
-
-// Actualiza el token CSRF en todos los elementos del formulario y meta tags
-async function refrescarTokenCsrf() {
-    if (window.CsrfHelper) {
-        return window.CsrfHelper.refrescarToken(window.AppUrls && window.AppUrls.refreshCsrf);
-    }
-    return null;
-}
-
-// Mantiene viva la sesión de Laravel cada 10 minutos y al volver a la pestaña
-function iniciarHeartbeatSesion() {
-    if (window.CsrfHelper) {
-        window.CsrfHelper.iniciarHeartbeat(window.AppUrls && window.AppUrls.refreshCsrf);
-    }
-}
-
-function limpiarPrevisualizacion() {
-    fotoOptimBlob = null;
-    optimizacionPromesa = null;
-    const principal = document.getElementById('foto_equipo');
-    if (principal) { principal.value = ''; principal.required = false; }
-    const previewContainer = document.getElementById('preview-container');
-    const preview = document.getElementById('preview');
-    const uploadLabel = document.getElementById('upload-label');
-    if (previewContainer) previewContainer.classList.add('d-none');
-    if (preview) preview.src = '#';
-    if (uploadLabel) uploadLabel.innerText = 'Toca un botón para activar la cámara o seleccionar de la galería.';
-}
+let previewObjectUrl = null;
+let debounceTimer = null;
+let enfocarPlacaAlCerrarModal = false;
 
 function escapeHtml(str) {
-    if (!str) return '';
-    return String(str).replace(/[&<>"']/g, function(m) {
-        return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'}[m];
+    if (str === null || str === undefined) return '';
+    return String(str).replace(/[&<>"']/g, function (m) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m];
     });
 }
 
-function mostrarModal(icono, titulo, mensaje, esError = false) {
-    document.getElementById('modalIcono').innerHTML = icono;
-    document.getElementById('modalTitulo').innerText = titulo;
-    document.getElementById('modalMensaje').innerHTML = mensaje;
-
-    const boxExito = document.getElementById('modalBotonesExito');
-    const boxError = document.getElementById('modalBotonesError');
-
-    if (esError) {
-        if (boxExito) boxExito.classList.add('d-none');
-        if (boxError) boxError.classList.remove('d-none');
-    } else {
-        if (boxExito) boxExito.classList.remove('d-none');
-        if (boxError) boxError.classList.add('d-none');
+document.addEventListener('DOMContentLoaded', () => {
+    if (window.CsrfHelper && typeof window.CsrfHelper.iniciarHeartbeat === 'function') {
+        window.CsrfHelper.iniciarHeartbeat(window.AppUrls.refreshCsrf);
     }
 
-    new bootstrap.Modal(document.getElementById('modalEmergente')).show();
+    const placaInput = document.getElementById('placa_id_equipo');
+    const trasladoInput = document.getElementById('numero_traslado');
+    const modalEl = document.getElementById('modalEmergente');
+
+    if (trasladoInput) {
+        trasladoInput.addEventListener('input', () => {
+            trasladoInput.dataset.manual = trasladoInput.value.trim() !== '' ? 'true' : 'false';
+            trasladoInput.dataset.autofilled = 'false';
+        });
+    }
+
+    if (placaInput) {
+        placaInput.addEventListener('input', () => {
+            clearTimeout(debounceTimer);
+            const val = placaInput.value.trim();
+
+            if (val.length < 3) {
+                limpiarFeedbackInventario();
+                return;
+            }
+
+            debounceTimer = setTimeout(() => {
+                buscarEquipoInventario(val);
+            }, 350);
+        });
+
+        // Soporte rápido para lector de código de barras (Enter)
+        placaInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                clearTimeout(debounceTimer);
+                const val = placaInput.value.trim();
+                if (val.length >= 2) buscarEquipoInventario(val);
+                if (trasladoInput && !trasladoInput.value.trim()) {
+                    trasladoInput.focus();
+                }
+            }
+        });
+    }
+
+    if (modalEl) {
+        modalEl.addEventListener('hidden.bs.modal', () => {
+            if (enfocarPlacaAlCerrarModal && placaInput) {
+                enfocarPlacaAlCerrarModal = false;
+                placaInput.focus();
+            }
+        });
+    }
+
+    const estadoInicial = document.querySelector('input[name="estado_actual_equipo"]:checked');
+    evaluarEstadoEquipo(estadoInicial ? estadoInicial.value : '');
+});
+
+function limpiarFeedbackInventario() {
+    const feedback = document.getElementById('inventario_feedback');
+    const spinner = document.getElementById('spinner_placa');
+    const serialInput = document.getElementById('serial');
+    const trasladoInput = document.getElementById('numero_traslado');
+
+    if (feedback) feedback.innerHTML = '';
+    if (spinner) spinner.classList.add('d-none');
+    if (serialInput) serialInput.value = '';
+
+    if (trasladoInput && trasladoInput.dataset.autofilled === 'true' && trasladoInput.dataset.manual !== 'true') {
+        trasladoInput.value = '';
+        trasladoInput.dataset.autofilled = 'false';
+    }
 }
 
-function evaluarMotivoBaja(motivo) {
-    const bloqueComentario = document.getElementById('bloque_comentario_baja');
-    const txtComentarioBaja = document.getElementById('comentario_baja');
-    if (!bloqueComentario) return;
+async function buscarEquipoInventario(query) {
+    const spinner = document.getElementById('spinner_placa');
+    const feedback = document.getElementById('inventario_feedback');
+    const serialInput = document.getElementById('serial');
+    const trasladoInput = document.getElementById('numero_traslado');
 
-    if (motivo === 'Baja total') {
-        bloqueComentario.classList.remove('d-none');
-        if (txtComentarioBaja) {
-            txtComentarioBaja.required = true;
+    if (spinner) spinner.classList.remove('d-none');
+
+    try {
+        // TrazabilidadService::evaluarAlertaPorModulo evalúa 'soplado' y 'diagnostico' (incluye portátiles)
+        const url = `${window.AppUrls.buscarEquipo}?query=${encodeURIComponent(query)}&modulo=diagnostico`;
+        const response = await fetch(url, {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        const res = await response.json();
+
+        if (res.encontrado && res.equipo) {
+            const eq = res.equipo;
+            if (serialInput) serialInput.value = eq.serial || '';
+
+            if (trasladoInput && eq.num_traslado && trasladoInput.dataset.manual !== 'true') {
+                trasladoInput.value = eq.num_traslado;
+                trasladoInput.dataset.autofilled = 'true';
+                trasladoInput.classList.add('is-valid');
+                setTimeout(() => trasladoInput.classList.remove('is-valid'), 2500);
+            }
+
+            if (feedback) {
+                if (eq.intervenido) {
+                    feedback.innerHTML = `
+                        <div class="alert alert-warning py-2 px-3 mb-0 d-flex align-items-center gap-2 small">
+                            <i class="fas fa-exclamation-triangle"></i>
+                            <div><strong>Portátil ya intervenido:</strong> ${escapeHtml(eq.modelo || 'Portátil')} (Serial: ${escapeHtml(eq.serial || 'N/A')})</div>
+                        </div>`;
+                } else {
+                    feedback.innerHTML = `
+                        <div class="alert alert-success py-2 px-3 mb-0 d-flex align-items-center gap-2 small">
+                            <i class="fas fa-check-circle"></i>
+                            <div><strong>Portátil encontrado:</strong> ${escapeHtml(eq.modelo || 'Portátil')} • Serial: ${escapeHtml(eq.serial || 'N/A')}</div>
+                        </div>`;
+                }
+            }
+        } else {
+            if (serialInput) serialInput.value = '';
+            if (feedback) {
+                feedback.innerHTML = `
+                    <div class="alert alert-secondary py-2 px-3 mb-0 d-flex align-items-center gap-2 small">
+                        <i class="fas fa-info-circle"></i>
+                        <div>Equipo no registrado previamente en inventario (se guardará como nuevo).</div>
+                    </div>`;
+            }
         }
-    } else {
-        bloqueComentario.classList.add('d-none');
-        if (txtComentarioBaja) {
-            txtComentarioBaja.required = false;
+    } catch (error) {
+        if (feedback) {
+            feedback.innerHTML = `
+                <div class="alert alert-light border py-2 px-3 mb-0 small text-muted">
+                    <i class="fas fa-wifi me-1"></i> No se pudo consultar el inventario en este momento.
+                </div>`;
         }
+    } finally {
+        if (spinner) spinner.classList.add('d-none');
     }
+}
+
+// ==========================================
+// CONTROL DE SECCIONES CONDICIONALES
+// ==========================================
+
+function toggleBloqueCondicional(id, mostrar) {
+    const el = document.getElementById(id);
+    if (!el) return;
+
+    el.classList.toggle('d-none', !mostrar);
+    el.querySelectorAll('input, textarea, select, button.btn-eliminar-pieza').forEach(ctrl => {
+        ctrl.disabled = !mostrar;
+        if (!mostrar) {
+            if (ctrl.type === 'radio' || ctrl.type === 'checkbox') {
+                ctrl.checked = false;
+            } else if (ctrl.type !== 'hidden' && ctrl.tagName !== 'BUTTON') {
+                ctrl.value = '';
+            }
+        }
+    });
 }
 
 function evaluarEstadoEquipo(estado) {
-    const secGarantia = document.getElementById('seccion_garantia');
-    const secDiagnostico = document.getElementById('seccion_diagnostico');
-    const secRepuesto = document.getElementById('seccion_repuesto');
-    const secBaja = document.getElementById('seccion_baja');
-    const secReparado = document.getElementById('seccion_reparado');
+    ['seccion_garantia', 'seccion_diagnostico', 'seccion_repuesto', 'seccion_baja', 'seccion_reparado'].forEach(id => {
+        toggleBloqueCondicional(id, false);
+    });
+
     const ticketInput = document.getElementById('numero_ticket');
-    const motivoBajaSelect = document.getElementById('motivo_baja');
-    const reparadoPorSelect = document.getElementById('reparado_por');
-    const lblDiagnostico = document.getElementById('lbl_diagnostico');
-    const txtDiagnostico = document.getElementById('diagnostico_laptop_intervenido');
-    const cardDiagnostico = document.getElementById('card_diagnostico');
+    if (ticketInput) ticketInput.required = false;
 
-    if (!secGarantia || !secDiagnostico || !secRepuesto || !secBaja) return;
-
-    secGarantia.classList.add('d-none');
-    secDiagnostico.classList.add('d-none');
-    secRepuesto.classList.add('d-none');
-    secBaja.classList.add('d-none');
-    if (secReparado) secReparado.classList.add('d-none');
+    document.querySelectorAll('input[name="motivo_baja"]').forEach(r => r.required = false);
+    document.querySelectorAll('input[name="reparado_por"]').forEach(r => r.required = false);
 
     evaluarMotivoBaja('');
 
-    if (ticketInput) {
-        ticketInput.required = false;
-    }
-    if (motivoBajaSelect) {
-        motivoBajaSelect.required = false;
-    }
-    if (reparadoPorSelect) {
-        reparadoPorSelect.required = false;
-    }
-
-    if (estado === 'Funcional') {
-        secDiagnostico.classList.remove('d-none');
-        if (lblDiagnostico) {
-            lblDiagnostico.innerHTML = '<i class="fa-solid fa-comment-dots text-success me-2"></i>Comentario u Observaciones del equipo funcional';
-        }
-        if (txtDiagnostico) {
-            txtDiagnostico.placeholder = 'Escriba un comentario u observación sobre el equipo funcional...';
-        }
-        if (cardDiagnostico) {
-            cardDiagnostico.className = 'p-3 bg-light rounded border border-success-subtle';
-        }
-        return;
-    }
-
-    if (estado === 'Donacion' || estado === 'Donación') {
-        secDiagnostico.classList.remove('d-none');
-        if (lblDiagnostico) {
-            lblDiagnostico.innerHTML = '<i class="fa-solid fa-hand-holding-heart text-info me-2"></i>Comentario u Observaciones de Donación';
-        }
-        if (txtDiagnostico) {
-            txtDiagnostico.placeholder = 'Escriba detalles, destinatario u observaciones sobre la donación del equipo...';
-        }
-        if (cardDiagnostico) {
-            cardDiagnostico.className = 'p-3 bg-light rounded border border-info-subtle';
-        }
-        return;
-    }
-
-    if (estado === 'Garantia') {
-        secGarantia.classList.remove('d-none');
-        if (ticketInput) {
-            ticketInput.required = true;
-        }
-    } else if (estado === 'Novedad') {
-        secDiagnostico.classList.remove('d-none');
-        if (lblDiagnostico) {
-            lblDiagnostico.innerHTML = '<i class="fa-solid fa-stethoscope text-primary me-2"></i>Diagnóstico del laptop intervenido';
-        }
-        if (txtDiagnostico) {
-            txtDiagnostico.placeholder = 'Describa el diagnóstico o detalle de la novedad...';
-        }
-        if (cardDiagnostico) {
-            cardDiagnostico.className = 'p-3 bg-light rounded border border-primary-subtle';
+    if (['Funcional', 'Donacion', 'Donación', 'Novedad'].includes(estado)) {
+        toggleBloqueCondicional('seccion_diagnostico', true);
+        const lbl = document.getElementById('lbl_diagnostico_laptop');
+        if (lbl) {
+            lbl.innerHTML = estado === 'Novedad'
+                ? 'Detalle de la novedad encontrada <span class="text-muted fw-normal">(Opcional)</span>'
+                : 'Observaciones / Diagnóstico Técnico <span class="text-muted fw-normal">(Opcional)</span>';
         }
     } else if (estado === 'Pendiente repuesto') {
-        secDiagnostico.classList.remove('d-none');
-        if (lblDiagnostico) {
-            lblDiagnostico.innerHTML = '<i class="fa-solid fa-stethoscope text-info me-2"></i>Diagnóstico / Motivo del repuesto';
-        }
-        if (txtDiagnostico) {
-            txtDiagnostico.placeholder = 'Describa la falla técnica o motivo por el que requiere el repuesto...';
-        }
-        if (cardDiagnostico) {
-            cardDiagnostico.className = 'p-3 bg-light rounded border border-info-subtle';
-        }
-        secRepuesto.classList.remove('d-none');
+        toggleBloqueCondicional('seccion_diagnostico', true);
+        toggleBloqueCondicional('seccion_repuesto', true);
+        actualizarBotonesEliminarPieza();
+    } else if (estado === 'Garantia') {
+        toggleBloqueCondicional('seccion_garantia', true);
+        const garHidden = document.getElementById('garantia');
+        if (garHidden) garHidden.value = 'Aplica';
+        if (ticketInput) ticketInput.required = true;
     } else if (estado === 'Reparado') {
-        if (secReparado) secReparado.classList.remove('d-none');
-        if (reparadoPorSelect) {
-            reparadoPorSelect.required = true;
-        }
+        toggleBloqueCondicional('seccion_reparado', true);
+        document.querySelectorAll('input[name="reparado_por"]').forEach(r => r.required = true);
     } else if (estado === 'Baja') {
-        secBaja.classList.remove('d-none');
-        if (motivoBajaSelect) {
-            motivoBajaSelect.required = true;
-            evaluarMotivoBaja(motivoBajaSelect.value);
-        }
+        toggleBloqueCondicional('seccion_baja', true);
+        document.querySelectorAll('input[name="motivo_baja"]').forEach(r => r.required = true);
     }
 }
 
-function agregarFilaPieza() {
-    const contenedor = document.getElementById('contenedor_piezas');
-    if (!contenedor) return;
+function evaluarMotivoBaja(motivo) {
+    const bloque = document.getElementById('bloque_comentario_baja');
+    const ta = document.getElementById('comentario_baja');
+    if (!bloque || !ta) return;
 
-    const div = document.createElement('div');
-    div.className = 'row g-2 align-items-center fila-pieza';
-    div.innerHTML = `
-        <div class="col-md-6">
-            <div class="input-group">
-                <span class="input-group-text bg-white text-muted"><i class="fa-solid fa-puzzle-piece"></i></span>
-                <input type="text" name="indique_pieza[]" class="form-control" placeholder="Ej: Pantalla / Teclado / Batería">
-            </div>
+    const esBajaTotal = motivo === 'Baja total';
+    bloque.classList.toggle('d-none', !esBajaTotal);
+    ta.disabled = !esBajaTotal;
+    ta.required = esBajaTotal;
+    if (!esBajaTotal) ta.value = '';
+}
+
+// ==========================================
+// FILAS DINÁMICAS DE PIEZAS / FRU
+// ==========================================
+
+function agregarFilaPieza() {
+    const cont = document.getElementById('contenedor_piezas');
+    if (!cont) return;
+
+    const row = document.createElement('div');
+    row.className = 'row g-2 fila-pieza mb-2';
+    row.innerHTML = `
+        <div class="col-6">
+            <input type="text" name="indique_pieza[]" class="form-control form-control-sm bg-white" placeholder="Pieza (Ej: Pantalla, Flex)">
         </div>
-        <div class="col-md-5">
-            <div class="input-group">
-                <span class="input-group-text bg-white text-muted"><i class="fa-solid fa-barcode"></i></span>
-                <input type="text" name="indique_fru[]" class="form-control" placeholder="Ej: 5B20V12345">
-            </div>
+        <div class="col-4">
+            <input type="text" name="indique_fru[]" class="form-control form-control-sm bg-white" placeholder="FRU / Part Number">
         </div>
-        <div class="col-md-1 text-end text-md-center">
-            <button type="button" class="btn btn-outline-danger btn-sm w-100 btn-eliminar-pieza" onclick="eliminarFilaPieza(this)" title="Eliminar fila">
-                <i class="fa-solid fa-trash"></i>
+        <div class="col-2 d-grid">
+            <button type="button" onclick="eliminarFilaPieza(this)" class="btn btn-sm btn-outline-danger bg-white btn-eliminar-pieza">
+                <i class="fas fa-trash"></i>
             </button>
-        </div>
-    `;
-    contenedor.appendChild(div);
+        </div>`;
+    cont.appendChild(row);
     actualizarBotonesEliminarPieza();
 }
 
 function eliminarFilaPieza(btn) {
     const fila = btn.closest('.fila-pieza');
-    if (fila) {
-        fila.remove();
-        actualizarBotonesEliminarPieza();
-    }
+    if (fila) fila.remove();
+    actualizarBotonesEliminarPieza();
 }
 
 function actualizarBotonesEliminarPieza() {
-    const filas = document.querySelectorAll('.fila-pieza');
-    const btns = document.querySelectorAll('.btn-eliminar-pieza');
-    if (filas.length <= 1) {
-        btns.forEach(b => b.disabled = true);
-    } else {
-        btns.forEach(b => b.disabled = false);
-    }
+    const filas = document.querySelectorAll('#contenedor_piezas .fila-pieza');
+    document.querySelectorAll('.btn-eliminar-pieza').forEach(btn => {
+        btn.disabled = filas.length <= 1;
+    });
 }
 
 function resetContenedorPiezas() {
-    const contenedor = document.getElementById('contenedor_piezas');
-    if (!contenedor) return;
-    const filas = contenedor.querySelectorAll('.fila-pieza');
+    const cont = document.getElementById('contenedor_piezas');
+    if (!cont) return;
+    const filas = cont.querySelectorAll('.fila-pieza');
     filas.forEach((f, idx) => {
         if (idx === 0) {
             f.querySelectorAll('input').forEach(i => i.value = '');
@@ -338,233 +274,220 @@ function resetContenedorPiezas() {
     actualizarBotonesEliminarPieza();
 }
 
+// ==========================================
+// MANEJO DE EVIDENCIA FOTOGRÁFICA Y COMPRESIÓN
+// ==========================================
+
+function manejarSeleccionFotoPortatil(input) {
+    if (!input.files || !input.files[0]) return;
+    const file = input.files[0];
+
+    const fotoEquipoInput = document.getElementById('foto_equipo');
+    if (fotoEquipoInput && input !== fotoEquipoInput) {
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        fotoEquipoInput.files = dt.files;
+        input.value = '';
+    }
+
+    optimizacionPromesa = optimizarImagenPortatil(file);
+}
+
+async function optimizarImagenPortatil(file) {
+    const preview = document.getElementById('preview');
+    const previewContainer = document.getElementById('preview-container');
+    const uploadLabel = document.getElementById('upload-label');
+
+    if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+    previewObjectUrl = URL.createObjectURL(file);
+
+    if (preview) preview.src = previewObjectUrl;
+    if (previewContainer) previewContainer.classList.remove('d-none');
+
+    try {
+        const bitmap = await createImageBitmap(file);
+        const maxDim = 1200;
+        let width = bitmap.width;
+        let height = bitmap.height;
+
+        if (width > maxDim || height > maxDim) {
+            if (width > height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+            } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+            }
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext('2d').drawImage(bitmap, 0, 0, width, height);
+        bitmap.close();
+
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.70));
+        fotoOptimBlob = blob || file;
+
+        const kb = Math.max(1, Math.round(fotoOptimBlob.size / 1024));
+        if (uploadLabel) {
+            uploadLabel.innerHTML = `<span class="text-success fw-semibold"><i class="fas fa-check-circle me-1"></i> Evidencia lista (${kb} KB)</span>`;
+        }
+    } catch (e) {
+        fotoOptimBlob = file;
+        if (uploadLabel) {
+            uploadLabel.innerHTML = `<span class="text-success fw-semibold"><i class="fas fa-check-circle me-1"></i> Evidencia adjunta</span>`;
+        }
+    }
+}
+
+function limpiarPrevisualizacion() {
+    fotoOptimBlob = null;
+    optimizacionPromesa = null;
+
+    if (previewObjectUrl) {
+        URL.revokeObjectURL(previewObjectUrl);
+        previewObjectUrl = null;
+    }
+
+    const fotoEquipoInput = document.getElementById('foto_equipo');
+    const preview = document.getElementById('preview');
+    const previewContainer = document.getElementById('preview-container');
+    const uploadLabel = document.getElementById('upload-label');
+
+    if (fotoEquipoInput) fotoEquipoInput.value = '';
+    if (preview) preview.src = '#';
+    if (previewContainer) previewContainer.classList.add('d-none');
+    if (uploadLabel) uploadLabel.textContent = 'Toca para capturar o subir foto';
+}
+
+// ==========================================
+// ENVÍO DE FORMULARIO AJAX CON REINTENTO CSRF
+// ==========================================
+
 async function enviarFormulario() {
     const form = document.getElementById('formPortatiles');
+    const btnGuardar = document.getElementById('btnGuardar');
+
     if (!form.checkValidity()) {
         form.reportValidity();
         return;
     }
 
-    const btnSubmit = document.getElementById('btnGuardar');
-    btnSubmit.disabled = true;
-    btnSubmit.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i> Guardando diagnóstico...';
-
-    if (optimizacionPromesa) {
-        try {
-            await optimizacionPromesa;
-        } catch (e) {}
-    }
-
-    const placaInputEl = document.getElementById('placa_id_equipo');
-    const placaVal = (placaInputEl && placaInputEl.value) ? placaInputEl.value.trim() : '';
-    const inputSerialEl = document.getElementById('serial');
-    const serialVal = (inputSerialEl && inputSerialEl.value) ? inputSerialEl.value.trim() : '';
-
-    const construirFormData = () => {
-        const formData = new FormData(form);
-        formData.set('placa', placaVal);
-        if (serialVal) {
-            formData.set('serial', serialVal);
-        }
-
-        // Adjuntar únicamente la foto optimizada sin duplicar claves en FormData
-        if (fotoOptimBlob) {
-            formData.set('foto_equipo', fotoOptimBlob, 'evidencia_laptop.jpg');
-            formData.delete('evidencia');
-            formData.delete('foto');
-            formData.delete('foto_ruta');
-        }
-
-        return formData;
-    };
+    const textoOriginal = btnGuardar.innerHTML;
+    btnGuardar.disabled = true;
+    btnGuardar.innerHTML = `<span class="spinner-border spinner-border-sm me-2"></span> Guardando...`;
 
     try {
-        const { data } = await window.CsrfHelper.postConReintentoCsrf(
+        if (optimizacionPromesa) {
+            await optimizacionPromesa;
+        }
+
+        const placaVal = document.getElementById('placa_id_equipo').value.trim();
+        const serialVal = document.getElementById('serial').value.trim();
+
+        const construirFormData = () => {
+            const fd = new FormData(form);
+            fd.set('placa', placaVal);
+            fd.set('placa_id_equipo', placaVal);
+            if (serialVal) fd.set('serial', serialVal);
+
+            if (fotoOptimBlob) {
+                fd.set('foto_equipo', fotoOptimBlob, 'evidencia_laptop.jpg');
+            }
+            fd.delete('evidencia');
+            fd.delete('foto');
+            fd.delete('foto_ruta');
+            return fd;
+        };
+
+        const { response, data } = await window.CsrfHelper.postConReintentoCsrf(
             window.AppUrls.guardarPortatiles,
             construirFormData,
             {
                 form: form,
                 refreshUrl: window.AppUrls.refreshCsrf,
                 onReintento: () => {
-                    btnSubmit.innerHTML = '<i class="fa-solid fa-rotate fa-spin me-1"></i> Sincronizando sesión...';
+                    btnGuardar.innerHTML = `<span class="spinner-border spinner-border-sm me-2"></span> Sincronizando sesión...`;
                 }
             }
         );
 
-        if (data.status === 'success' || data.message === 'Guardado correctamente') {
-            const pInput = form.querySelector('#placa_id_equipo');
-            const placa = data.placa_id || (pInput ? pInput.value : '') || '';
-            const btnEvidencia = document.getElementById('btnIrEvidencia');
-            if (btnEvidencia && placa) {
-                btnEvidencia.href = window.AppUrls.evidenciaPortatiles + '?placa=' + encodeURIComponent(placa);
+        if (response.status === 422) {
+            let detalle = data.message || 'Verifica los datos ingresados.';
+            if (data.errors && typeof data.errors === 'object') {
+                const msgs = Object.values(data.errors).flat().filter(Boolean);
+                if (msgs.length > 0) detalle = msgs.join(' ');
+            }
+            mostrarModal('error', 'Error de Validación', detalle);
+            return;
+        }
+
+        if (response.ok && (data.status === 'success' || data.message === 'Guardado correctamente')) {
+            const btnEv = document.getElementById('btnIrEvidencia');
+            if (btnEv && window.AppUrls.evidenciaPortatiles) {
+                btnEv.href = `${window.AppUrls.evidenciaPortatiles}?placa=${encodeURIComponent(placaVal)}`;
             }
 
-            mostrarModal(
-                '<i class="fa-solid fa-circle-check text-success"></i>', 
-                '¡Diagnóstico Guardado!', 
-                `El diagnóstico del portátil <strong>${escapeHtml(placa)}</strong> se guardó exitosamente.`,
-                false
-            );
-            form.reset();
-            limpiarPrevisualizacion();
-            evaluarEstadoEquipo('');
-            resetContenedorPiezas();
-            const feedbackDiv = document.getElementById('inventario_feedback');
-            if (feedbackDiv) feedbackDiv.innerHTML = '';
+            enfocarPlacaAlCerrarModal = true;
+            mostrarModal('success', '¡Portátil Registrado!', data.message || 'El registro del portátil se guardó correctamente.');
+            resetearFormularioPostGuardado();
         } else {
-            mostrarModal(
-                '<i class="fa-solid fa-circle-xmark text-danger"></i>', 
-                'Error al guardar', 
-                escapeHtml(data.error || data.message || 'Ocurrió un error al guardar.'),
-                true
-            );
+            mostrarModal('error', 'Error de Validación', data.error || data.message || 'Verifica los datos ingresados.');
         }
-    } catch (err) {
-        console.error('Error al guardar portátil:', err);
-        mostrarModal(
-            '<i class="fa-solid fa-triangle-exclamation text-danger"></i>', 
-            'Aviso del sistema', 
-            escapeHtml(err.message || 'Ocurrió un error procesando el registro.'),
-            true
-        );
+    } catch (error) {
+        mostrarModal('error', 'Error de Conexión', error.message || 'No se pudo guardar el registro del portátil.');
     } finally {
-        btnSubmit.disabled = false;
-        btnSubmit.innerHTML = '<i class="fa-solid fa-floppy-disk me-1"></i> Guardar Registro de Portátil';
+        btnGuardar.disabled = false;
+        btnGuardar.innerHTML = textoOriginal;
     }
 }
 
-document.addEventListener('DOMContentLoaded', function() {
-    iniciarHeartbeatSesion();
+function resetearFormularioPostGuardado() {
+    const form = document.getElementById('formPortatiles');
+    const trasladoInput = document.getElementById('numero_traslado');
+    const analistaInput = document.getElementById('nombre_analista');
 
-    const estadoSelect = document.getElementById('estado_actual_equipo');
-    if (estadoSelect) {
-        evaluarEstadoEquipo(estadoSelect.value);
+    const trasladoPrevio = trasladoInput ? trasladoInput.value : '';
+    const analistaPrevio = analistaInput ? analistaInput.value : '';
+
+    form.reset();
+
+    if (analistaInput) analistaInput.value = analistaPrevio;
+    if (trasladoInput) {
+        trasladoInput.value = trasladoPrevio;
+        trasladoInput.dataset.manual = 'false';
+        trasladoInput.dataset.autofilled = 'false';
     }
 
-    const motivoBajaSelect = document.getElementById('motivo_baja');
-    if (motivoBajaSelect) {
-        motivoBajaSelect.addEventListener('change', function() {
-            evaluarMotivoBaja(this.value);
-        });
+    limpiarFeedbackInventario();
+    resetContenedorPiezas();
+    evaluarEstadoEquipo('');
+    limpiarPrevisualizacion();
+}
+
+function mostrarModal(tipo, titulo, mensaje) {
+    const modalEl = document.getElementById('modalEmergente');
+    const iconoEl = document.getElementById('modalIcono');
+    const tituloEl = document.getElementById('modalTitulo');
+    const mensajeEl = document.getElementById('modalMensaje');
+    const botonesExito = document.getElementById('modalBotonesExito');
+    const botonesError = document.getElementById('modalBotonesError');
+
+    if (!modalEl) return;
+
+    if (tipo === 'success') {
+        iconoEl.innerHTML = '<i class="fas fa-check-circle text-success fa-3x"></i>';
+        if (botonesExito) botonesExito.classList.remove('d-none');
+        if (botonesError) botonesError.classList.add('d-none');
+    } else {
+        iconoEl.innerHTML = '<i class="fas fa-times-circle text-danger fa-3x"></i>';
+        if (botonesExito) botonesExito.classList.add('d-none');
+        if (botonesError) botonesError.classList.remove('d-none');
     }
 
-    const placaInput = document.getElementById('placa_id_equipo');
-    const spinnerPlaca = document.getElementById('spinner_placa');
-    const feedbackDiv = document.getElementById('inventario_feedback');
-    let debounceTimer = null;
+    tituloEl.textContent = titulo;
+    mensajeEl.textContent = mensaje;
 
-    const inputTraslado = document.getElementById('numero_traslado');
-    if (inputTraslado) {
-        inputTraslado.addEventListener('input', function() {
-            this.dataset.manual = this.value.trim() !== '' ? 'true' : 'false';
-        });
-    }
-
-    if (placaInput) {
-        placaInput.addEventListener('input', function() {
-            const val = this.value.trim();
-            clearTimeout(debounceTimer);
-
-            if (val.length < 3) {
-                if (feedbackDiv) feedbackDiv.innerHTML = '';
-                if (spinnerPlaca) spinnerPlaca.classList.add('d-none');
-                if (inputTraslado && inputTraslado.dataset.autofilled === 'true' && inputTraslado.dataset.manual !== 'true') {
-                    inputTraslado.value = '';
-                    inputTraslado.dataset.autofilled = 'false';
-                }
-                return;
-            }
-
-            if (spinnerPlaca) spinnerPlaca.classList.remove('d-none');
-
-            debounceTimer = setTimeout(() => {
-                fetch(window.AppUrls.buscarEquipo + '?query=' + encodeURIComponent(val))
-                    .then(r => r.json())
-                    .then(res => {
-                        if (spinnerPlaca) spinnerPlaca.classList.add('d-none');
-                        if (!feedbackDiv) return;
-
-                        if (res.encontrado && res.equipo) {
-                            const eq = res.equipo;
-
-                            if (inputTraslado && inputTraslado.dataset.manual !== 'true' && eq.num_traslado) {
-                                inputTraslado.value = eq.num_traslado;
-                                inputTraslado.dataset.autofilled = 'true';
-                                inputTraslado.classList.add('is-valid');
-                                setTimeout(() => inputTraslado.classList.remove('is-valid'), 2500);
-                            }
-
-                            const inputSerial = document.getElementById('serial');
-                            if (inputSerial && eq.serial) {
-                                inputSerial.value = eq.serial;
-                            }
-
-                            const trasladoBadge = eq.num_traslado ? `
-                                <div class="mt-1 small text-primary fw-bold">
-                                    <i class="fa-solid fa-truck-ramp-box me-1"></i>Traslado de Inventario: <span class="badge bg-primary fs-7 px-2 py-1">${escapeHtml(eq.num_traslado)}</span>
-                                </div>
-                            ` : '';
-
-                            if (eq.intervenido) {
-                                const comentarioPrevioHtml = eq.comentario_previo ? `
-                                    <div class="mt-2 p-2 bg-white bg-opacity-75 rounded border border-warning-subtle text-dark">
-                                        <i class="fa-solid fa-comment-dots text-warning me-1"></i><strong>Comentario / Diagnóstico previo:</strong> ${escapeHtml(eq.comentario_previo)}
-                                    </div>
-                                ` : '';
-
-                                feedbackDiv.innerHTML = `
-                                    <div class="alert alert-warning py-2 px-3 mb-0 small border-warning shadow-sm">
-                                        <div class="d-flex align-items-center mb-1">
-                                            <i class="fa-solid fa-triangle-exclamation text-warning me-2 fs-5"></i>
-                                            <strong>Equipo en Sistema — ¡YA INTERVENIDO PREVIAMENTE!</strong>
-                                        </div>
-                                        <div class="text-dark">
-                                            <strong>Serial:</strong> <code>${escapeHtml(eq.serial || 'N/A')}</code> | 
-                                            <strong>Placa:</strong> <code>${escapeHtml(eq.placa_id || 'N/A')}</code> | 
-                                            <strong>Equipo:</strong> ${escapeHtml(eq.marca || '')} ${escapeHtml(eq.modelo || '')}
-                                        </div>
-                                        ${trasladoBadge}
-                                        <div class="text-muted mt-1 small">
-                                            <i class="fa-regular fa-clock me-1"></i>Intervenido el <strong>${escapeHtml(eq.fecha_intervencion || '')}</strong> en módulo <strong>${escapeHtml(eq.modulo_intervencion || '')}</strong> por <strong>${escapeHtml(eq.analista_intervencion || 'N/A')}</strong>.
-                                        </div>
-                                        ${comentarioPrevioHtml}
-                                    </div>
-                                `;
-                            } else {
-                                feedbackDiv.innerHTML = `
-                                    <div class="alert alert-success py-2 px-3 mb-0 small border-success shadow-sm">
-                                        <div class="d-flex align-items-center mb-1">
-                                            <i class="fa-solid fa-circle-check text-success me-2 fs-5"></i>
-                                            <strong>Equipo sincronizado con Inventario General</strong>
-                                        </div>
-                                        <div class="text-dark">
-                                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1">${escapeHtml(eq.tipo_equipo || 'Portátil')}</span>
-                                            <strong>Serial:</strong> <code class="text-dark fw-bold">${escapeHtml(eq.serial || 'N/A')}</code> | 
-                                            <strong>Placa:</strong> <code class="text-dark fw-bold">${escapeHtml(eq.placa_id || 'N/A')}</code>
-                                        </div>
-                                        <div class="text-muted mt-1">
-                                            <strong>Marca / Modelo:</strong> ${escapeHtml(eq.marca || '')} ${escapeHtml(eq.modelo || '')} | 
-                                            <strong>Ubicación:</strong> ${escapeHtml(eq.ubicacion || 'Sede')}
-                                        </div>
-                                        ${trasladoBadge}
-                                        <div class="text-success fw-semibold mt-1">
-                                            <i class="fa-solid fa-arrow-down-long me-1"></i> Se marcará como intervenido y se descontará del inventario pendiente al guardar.
-                                        </div>
-                                    </div>
-                                `;
-                            }
-                        } else {
-                            feedbackDiv.innerHTML = `
-                                <div class="alert alert-light border py-1 px-2 mb-0 small text-muted">
-                                    <i class="fa-solid fa-info-circle me-1 text-secondary"></i> No registrado en cargue masivo previo. Se registrará como equipo nuevo.
-                                </div>
-                            `;
-                        }
-                    })
-                    .catch(() => {
-                        if (spinnerPlaca) spinnerPlaca.classList.add('d-none');
-                    });
-            }, 350);
-        });
-    }
-});
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+}

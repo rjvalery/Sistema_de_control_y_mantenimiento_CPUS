@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Enums\EstadoActivo;
 use App\Models\InventarioGeneral;
 use App\Models\Equipo;
 use App\Models\SopladoRegistro;
 use App\Models\GarantiaPortatil;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class InventarioService
 {
@@ -20,7 +22,7 @@ class InventarioService
      * @param string|null $numTraslado Número de traslado ingresado en la bitácora.
      * @return void
      */
-    public function marcarComoIntervenido(string $placaId, string $modulo, string $nombreAnalista, ?string $numTraslado = null, ?string $serial = null): void
+    public function marcarComoIntervenido(string $placaId, string $modulo, string $nombreAnalista, ?string $numTraslado = null, ?string $serial = null, ?string $estado = null): void
     {
         $placaLimpia = trim($placaId);
         $serialLimpio = $serial ? trim($serial) : null;
@@ -43,12 +45,19 @@ class InventarioService
 
         $registros = $query->get();
 
+        $estadoCanonico = ($estado !== null && trim($estado) !== '')
+            ? (EstadoActivo::tryFrom(trim($estado)) ?? EstadoActivo::normalizar($estado))->value
+            : null;
+
         if ($registros->isNotEmpty()) {
             foreach ($registros as $reg) {
                 $reg->intervenido = 1;
                 $reg->fecha_intervencion = now();
                 $reg->modulo_intervencion = $modulo;
                 $reg->analista_intervencion = $nombreAnalista;
+                if ($estadoCanonico !== null) {
+                    $reg->estado = $estadoCanonico;
+                }
                 if (!empty($numTraslado) && (empty($reg->num_traslado) || $reg->num_traslado === 'Sin Traslado')) {
                     $reg->num_traslado = $numTraslado;
                 }
@@ -71,7 +80,7 @@ class InventarioService
                 'num_traslado'          => $numTraslado ?: 'Registro Mesa',
                 'tipo_equipo'           => ($modulo === 'Diagnóstico CPU' ? 'CPU' : ($modulo === 'Diagnóstico Portátiles' ? 'PORTATIL' : 'Equipo')),
                 'descripcion'           => $modulo,
-                'estado'                => 'Intervenido',
+                'estado'                => $estadoCanonico ?? EstadoActivo::PENDIENTE_GESTION->value,
                 'intervenido'           => 1,
                 'fecha_intervencion'    => now(),
                 'modulo_intervencion'   => $modulo,
@@ -98,9 +107,17 @@ class InventarioService
         $directosIncorporados = 0;
 
         // 1. Obtener todas las intervenciones de las tres bitácoras
-        $equipos = Equipo::select('placa_id', 'num_traslado', 'nombre_analista', 'fecha_creacion')->get();
-        $soplados = SopladoRegistro::select('placa_id', 'num_traslado', 'nombre_analista', 'created_at as fecha_creacion')->get();
-        $portatiles = GarantiaPortatil::select('placa_id_equipo as placa_id', 'numero_traslado as num_traslado', 'nombre_analista', 'created_at as fecha_creacion')->get();
+        $colsEquipo = ['placa_id', 'num_traslado', 'nombre_analista', 'estado_actual', 'fecha_creacion'];
+        if (Schema::hasColumn('equipos', 'estado_limpieza')) {
+            $colsEquipo[] = 'estado_limpieza';
+        }
+        if (Schema::hasColumn('equipos', 'requiere_pasta_termica')) {
+            $colsEquipo[] = 'requiere_pasta_termica';
+        }
+        $equipos = Equipo::select($colsEquipo)->orderByDesc('id')->get();
+        $soplados = SopladoRegistro::select('placa_id', 'num_traslado', 'nombre_analista', 'created_at as fecha_creacion')->orderByDesc('id')->get();
+        $portatiles = GarantiaPortatil::select('placa_id_equipo as placa_id', 'numero_traslado as num_traslado', 'nombre_analista', 'estado_actual_equipo', 'created_at as fecha_creacion')->orderByDesc('id')->get();
+        $maquinaEstados = app(MaquinaEstadosService::class);
 
         // 2. Conciliar garantias_portatiles sin traslado
         $portatilesSinTraslado = GarantiaPortatil::whereNull('numero_traslado')->orWhere('numero_traslado', '')->get();
@@ -145,6 +162,11 @@ class InventarioService
                 $item->modulo_intervencion = 'Diagnóstico CPU';
                 $item->analista_intervencion = $eq->nombre_analista;
                 $item->fecha_intervencion = $eq->fecha_creacion ?: now();
+                $item->estado = $maquinaEstados->resolverEstadoDesdeModulo('equipos', [
+                    'estado_actual'          => $eq->estado_actual ?? null,
+                    'estado_limpieza'        => $eq->estado_limpieza ?? null,
+                    'requiere_pasta_termica' => $eq->requiere_pasta_termica ?? null,
+                ])->value;
                 if (empty($item->num_traslado) && !empty($eq->num_traslado)) {
                     $item->num_traslado = $eq->num_traslado;
                     $trasladosRecuperados++;
@@ -161,6 +183,9 @@ class InventarioService
                 $item->modulo_intervencion = 'Diagnóstico Portátiles';
                 $item->analista_intervencion = $po->nombre_analista;
                 $item->fecha_intervencion = $po->fecha_creacion ?: now();
+                $item->estado = $maquinaEstados->resolverEstadoDesdeModulo('portatiles', [
+                    'estado_actual_equipo' => $po->estado_actual_equipo ?? null,
+                ])->value;
                 if (empty($item->num_traslado) && !empty($po->num_traslado)) {
                     $item->num_traslado = $po->num_traslado;
                     $trasladosRecuperados++;
@@ -177,6 +202,7 @@ class InventarioService
                 $item->modulo_intervencion = 'soplado';
                 $item->analista_intervencion = $so->nombre_analista;
                 $item->fecha_intervencion = $so->fecha_creacion ?: now();
+                $item->estado = EstadoActivo::FUNCIONAL->value;
                 if (empty($item->num_traslado) && !empty($so->num_traslado)) {
                     $item->num_traslado = $so->num_traslado;
                     $trasladosRecuperados++;

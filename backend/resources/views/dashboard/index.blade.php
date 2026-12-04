@@ -2,709 +2,620 @@
 
 @section('title', 'Dashboard Operativo y Control de Equipos')
 
-@section('container_class', 'container-fluid px-3 px-xl-4')
+@section('container_class', 'container-fluid px-0')
 
 @section('styles')
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-    /* ============ MES Platform · Design Tokens ============ */
-    :root {
-        --mes-teal: #00B69B;
-        --mes-teal-hover: #009E86;
-        --mes-teal-soft: #E6F8F5;
-        --mes-amber: #F59E0B;
-        --mes-amber-soft: #FEF3C7;
-        --mes-amber-text: #B45309;
-        --mes-danger-soft: #FEE2E2;
-        --mes-danger-text: #B91C1C;
-        --mes-page-bg: #F8FAFC;
-        --mes-card-bg: #FFFFFF;
-        --mes-item-bg: #F1F5F9;
-        --mes-border: #E2E8F0;
-        --mes-text: #0F172A;
-        --mes-muted: #64748B;
-        --mes-radius-card: 16px;
-        --mes-radius-item: 12px;
+    .kpi-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 0.85rem;
     }
 
-    body {
-        background-color: var(--mes-page-bg);
-        font-family: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
-        color: var(--mes-text);
+    /* Píldoras compactas de los 9 Estados Canónicos */
+    .state-pill-btn {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 999px;
+        padding: 0.42rem 0.85rem;
+        transition: all 0.16s ease;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        max-width: 100%;
+    }
+    .state-pill-btn:hover {
+        background-color: #f8fafc;
+        border-color: #94a3b8;
+        transform: translateY(-1px);
+        box-shadow: 0 3px 8px rgba(15, 23, 42, 0.06);
     }
 
-    .bg-teal { background-color: var(--mes-teal) !important; }
-    .text-teal { color: var(--mes-teal) !important; }
-    .text-muted { color: var(--mes-muted) !important; }
-
-    /* ============ Tarjetas base ============ */
-    .mes-card {
-        background-color: var(--mes-card-bg);
-        border: 1px solid var(--mes-border);
-        border-radius: var(--mes-radius-card);
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    /* Ítems clicables de leyenda del pastel */
+    .legend-module-btn {
+        background: #f8fafc;
+        border: 1.5px solid #e2e8f0;
+        border-radius: 0.75rem;
+        padding: 0.75rem 1rem;
+        cursor: pointer;
+        transition: all 0.18s ease;
+    }
+    .legend-module-btn:hover {
+        background: #ffffff;
+        border-color: #94a3b8;
+        transform: translateY(-1px);
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+    }
+    .legend-module-btn.selected.mod-cpu {
+        border-color: #2563eb;
+        background-color: #eff6ff;
+    }
+    .legend-module-btn.selected.mod-soplado {
+        border-color: #10b981;
+        background-color: #ecfdf5;
+    }
+    .legend-module-btn.selected.mod-portatiles {
+        border-color: #f59e0b;
+        background-color: #fffbeb;
     }
 
-    .mes-title {
-        font-size: 1.05rem;
-        font-weight: 600;
-        color: var(--mes-text);
-        margin: 0;
-        letter-spacing: -0.2px;
+    .table-historial th {
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #64748b;
+        background-color: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 0.75rem 1rem;
+        white-space: nowrap;
     }
-    .mes-subtitle {
-        font-size: 0.8rem;
-        color: var(--mes-muted);
-        margin: 0.15rem 0 0;
+    .table-historial td {
+        font-size: 0.875rem;
+        padding: 0.75rem 1rem;
+        vertical-align: middle;
     }
 
-    /* ============ KPI ============ */
-    .mes-kpi {
-        padding: 1.25rem 1.35rem;
-        transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+    /* Escala responsive de la barra de filtro de fechas y Descargar Bitácora */
+    .dash-filter-bar {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 0.75rem;
+        padding: 0.65rem;
     }
-    .mes-kpi:hover {
-        transform: translateY(-3px);
-        box-shadow: 0 10px 24px rgba(15, 23, 42, 0.06);
-        border-color: rgba(0, 182, 155, 0.35);
-    }
-    .mes-kpi-icon {
-        width: 46px;
-        height: 46px;
-        border-radius: 12px;
-        background-color: var(--mes-teal-soft);
-        color: var(--mes-teal);
+    .dash-filter-bar .dash-date-field {
         display: flex;
         align-items: center;
-        justify-content: center;
-        font-size: 1.15rem;
-        flex-shrink: 0;
+        gap: 0.45rem;
     }
-    .mes-kpi-label {
-        font-size: 0.82rem;
-        font-weight: 500;
-        color: var(--mes-muted);
-        margin: 0;
-    }
-    .mes-kpi-value {
-        font-size: 2.4rem;
-        font-weight: 600;
-        line-height: 1.1;
-        letter-spacing: -1px;
-        color: var(--mes-text);
-        margin: 0.35rem 0 0.4rem;
-        font-variant-numeric: tabular-nums;
-    }
-    .mes-kpi-value small {
-        font-size: 1.35rem;
-        font-weight: 500;
-        color: var(--mes-muted);
-        letter-spacing: 0;
-    }
-    .mes-kpi-sub {
-        font-size: 0.78rem;
-        color: var(--mes-muted);
-        margin: 0;
-    }
-
-    /* ============ Badges ============ */
-    .mes-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.3rem;
-        font-size: 0.72rem;
-        font-weight: 600;
-        padding: 0.28rem 0.65rem;
-        border-radius: 999px;
-        white-space: nowrap;
-    }
-    .mes-badge-teal  { background: var(--mes-teal-soft);  color: var(--mes-teal-hover); }
-    .mes-badge-amber { background: var(--mes-amber-soft); color: var(--mes-amber-text); }
-    .mes-badge-red   { background: var(--mes-danger-soft); color: var(--mes-danger-text); }
-    .mes-badge-cpu        { background: var(--mes-teal-soft); color: var(--mes-teal-hover); }
-    .mes-badge-soplado    { background: #CFFAFE; color: #0E7490; }
-    .mes-badge-portatiles { background: #EDE9FE; color: #6D28D9; }
-    .mes-badge-monitores  { background: #DBEAFE; color: #1D4ED8; }
-    .mes-badge-diademas   { background: #FCE7F3; color: #BE185D; }
-
-    /* ============ Tarjetas de Módulos ============ */
-    .mes-mod-card {
-        display: block;
-        text-decoration: none;
-        color: inherit;
-        background-color: var(--mes-card-bg);
-        border: 1px solid var(--mes-border);
-        border-radius: 14px;
-        padding: 1rem 1.1rem;
-        transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
-    }
-    .mes-mod-card:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
-        border-color: rgba(0, 182, 155, 0.45);
-        color: inherit;
-    }
-    .mes-mod-card.active {
-        border-color: var(--mes-teal);
-        box-shadow: 0 0 0 2px rgba(0, 182, 155, 0.18);
-        background-color: #F7FFFD;
-    }
-    .mes-mod-icon {
-        width: 36px;
-        height: 36px;
-        border-radius: 10px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 0.95rem;
-        flex-shrink: 0;
-    }
-    .mes-mod-icon-cpu        { background: var(--mes-teal-soft); color: var(--mes-teal-hover); }
-    .mes-mod-icon-soplado    { background: #CFFAFE; color: #0E7490; }
-    .mes-mod-icon-portatiles { background: #EDE9FE; color: #6D28D9; }
-    .mes-mod-icon-monitores  { background: #DBEAFE; color: #1D4ED8; }
-    .mes-mod-icon-diademas   { background: #FCE7F3; color: #BE185D; }
-    .mes-mod-value {
-        font-size: 1.75rem;
-        font-weight: 700;
-        line-height: 1.1;
-        letter-spacing: -0.6px;
-        color: var(--mes-text);
-        font-variant-numeric: tabular-nums;
-    }
-
-    /* ============ Segmented control ============ */
-    .mes-segmented {
-        display: inline-flex;
-        background-color: var(--mes-item-bg);
-        border: 1px solid var(--mes-border);
-        border-radius: 999px;
-        padding: 4px;
-        gap: 2px;
-    }
-    .mes-segmented .mes-seg-btn {
-        border: 0;
-        background: transparent;
-        font-size: 0.8rem;
-        font-weight: 500;
-        padding: 0.4rem 1rem;
-        border-radius: 999px;
-        cursor: pointer;
-        transition: background-color .18s ease, color .18s ease, box-shadow .18s ease;
-        line-height: 1.2;
-        white-space: nowrap;
-    }
-    .mes-segmented .mes-seg-btn:not(.bg-teal):hover { color: var(--mes-text) !important; background: rgba(0,0,0,.04); }
-    .mes-segmented .mes-seg-btn.bg-teal { font-weight: 600; box-shadow: 0 2px 8px rgba(0, 182, 155, 0.35); }
-
-    /* ============ Cronograma ============ */
-    .pbi-schedule-item {
-        display: grid;
-        grid-template-columns: 72px minmax(0, 1.8fr) minmax(0, 1fr) auto;
-        align-items: center;
-        gap: 1rem;
-        background-color: var(--mes-item-bg);
-        border: 1px solid transparent;
-        border-radius: var(--mes-radius-item);
-        padding: 0.85rem 1.1rem;
-        transition: background-color .18s ease, border-color .18s ease, transform .18s ease;
-        animation: mesFadeUp .35s ease both;
-    }
-    .pbi-schedule-item:hover {
-        background-color: #EAF0F6;
-        border-color: var(--mes-border);
-        transform: translateX(2px);
-    }
-    .pbi-time { font-size: 1.05rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
-    .pbi-time-label { font-size: 0.68rem; color: var(--mes-muted); text-transform: uppercase; letter-spacing: .5px; margin-top: 2px; }
-    .pbi-plate { font-weight: 700; font-size: 0.95rem; word-break: break-word; }
-    .pbi-serial { font-size: 0.74rem; color: var(--mes-muted); }
-    .pbi-analyst { font-size: 0.85rem; font-weight: 500; display: flex; align-items: center; gap: .5rem; min-width: 0; }
-    .pbi-avatar {
-        width: 28px; height: 28px; border-radius: 50%;
-        background: var(--mes-teal-soft); color: var(--mes-teal-hover);
-        display: inline-flex; align-items: center; justify-content: center;
-        font-size: .7rem; font-weight: 600; flex-shrink: 0;
-    }
-    .pbi-analyst span.txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-    .btn-mes-outline {
-        border: 1px solid var(--mes-border);
-        background: var(--mes-card-bg);
-        color: var(--mes-text);
-        border-radius: 999px;
+    .dash-filter-bar .dash-date-label {
         font-size: 0.78rem;
         font-weight: 600;
-        padding: 0.4rem 1rem;
-        transition: all .18s ease;
+        color: #64748b;
+        margin: 0;
         white-space: nowrap;
-        text-decoration: none;
-    }
-    .btn-mes-outline:hover { border-color: var(--mes-teal); color: var(--mes-teal-hover); background: var(--mes-teal-soft); }
-    .btn-mes-outline.disabled { opacity: .5; pointer-events: none; }
-
-    .btn-mes-teal {
-        background-color: var(--mes-teal);
-        border: 0;
-        color: #fff;
-        font-weight: 600;
-        border-radius: 12px;
-        padding: 0.75rem 1rem;
-        font-size: 0.9rem;
-        box-shadow: 0 6px 16px rgba(0, 182, 155, 0.28);
-        transition: background-color .18s ease, transform .18s ease, box-shadow .18s ease;
-    }
-    .btn-mes-teal:hover, .btn-mes-teal:focus, .btn-mes-teal.show {
-        background-color: var(--mes-teal-hover);
-        color: #fff;
-        transform: translateY(-1px);
-        box-shadow: 0 8px 20px rgba(0, 158, 134, 0.35);
+        min-width: 44px;
     }
 
-    /* ============ Líneas técnicas ============ */
-    .mes-line-card {
-        background-color: var(--mes-item-bg);
-        border-radius: var(--mes-radius-item);
-        padding: 1rem 1.1rem;
-        transition: background-color .18s ease;
-    }
-    .mes-line-card:hover { background-color: #EAF0F6; }
-    .mes-line-ic {
-        width: 32px; height: 32px; border-radius: 10px;
-        background: var(--mes-card-bg); color: var(--mes-teal);
-        display: inline-flex; align-items: center; justify-content: center; font-size: .85rem;
-        border: 1px solid var(--mes-border);
-    }
-    .mes-progress { height: 8px; background-color: #E2E8F0; border-radius: 999px; overflow: hidden; }
-    .mes-progress-bar {
-        height: 100%;
-        background: linear-gradient(90deg, var(--mes-teal), #1AD1B5);
-        border-radius: 999px;
-        transition: width .6s cubic-bezier(.22, 1, .36, 1);
+    /* Celular (< 576px): táctil cómodo, sin desbordes */
+    @media (max-width: 575.98px) {
+        .dash-filter-bar {
+            padding: 0.75rem;
+        }
+        .dash-filter-bar .form-control,
+        .dash-filter-bar .btn {
+            min-height: 38px;
+            font-size: 0.875rem;
+        }
     }
 
-    .mes-pager { border-top: 1px solid var(--mes-border); }
-    .mes-empty { text-align: center; padding: 2.5rem 1rem; color: var(--mes-muted); }
-    .mes-empty i { font-size: 1.75rem; display: block; margin-bottom: .6rem; opacity: .6; }
-
-    @keyframes mesFadeUp {
-        from { opacity: 0; transform: translateY(6px); }
-        to   { opacity: 1; transform: translateY(0); }
+    /* Tablet (576px a 991.98px): 2 columnas para fechas y acciones alineadas */
+    @media (min-width: 576px) and (max-width: 991.98px) {
+        .dash-filter-bar {
+            padding: 0.65rem 0.75rem;
+        }
+        .dash-filter-bar .form-control,
+        .dash-filter-bar .btn {
+            min-height: 34px;
+            font-size: 0.82rem;
+        }
     }
 
-    @media (max-width: 767.98px) {
-        .pbi-schedule-item { grid-template-columns: 60px minmax(0, 1fr); row-gap: .6rem; }
-        .pbi-schedule-item .pbi-analyst,
-        .pbi-schedule-item .pbi-action { grid-column: 2; }
-        .mes-kpi-value { font-size: 2rem; }
+    /* Portátil (992px a 1399.98px): barra compacta y equilibrada */
+    @media (min-width: 992px) and (max-width: 1399.98px) {
+        .dash-filter-bar {
+            padding: 0.4rem 0.6rem;
+        }
+        .dash-filter-bar .dash-date-label {
+            min-width: auto;
+            font-size: 0.74rem;
+        }
+        .dash-filter-bar input[type="date"] {
+            width: 132px;
+            font-size: 0.78rem;
+            padding: 0.25rem 0.45rem;
+        }
+        .dash-filter-bar .btn {
+            font-size: 0.78rem;
+            padding: 0.28rem 0.65rem;
+        }
+    }
+
+    /* Monitor amplio (>= 1400px): alineada a la derecha y proporcionada */
+    @media (min-width: 1400px) {
+        .dash-filter-bar {
+            padding: 0.5rem 0.75rem;
+            width: auto !important;
+        }
+        .dash-filter-bar .dash-date-label {
+            min-width: auto;
+        }
+        .dash-filter-bar input[type="date"] {
+            min-width: 145px;
+            font-size: 0.84rem;
+        }
+        .dash-filter-bar .btn {
+            font-size: 0.84rem;
+            padding: 0.34rem 0.85rem;
+        }
     }
 </style>
 @endsection
 
 @section('content')
 @php
-    $delta = (float) ($deltaSemanal ?? 0);
-    $deltaPositivo = $delta >= 0;
-    $periodoActivo = $periodo ?? 'dia';
-    $moduloActivo = $modulo ?? 'todos';
-    $rangoActivo = !empty($rangoPersonalizado);
-    $segmentos = [
-        'dia'    => 'Hoy',
-        'semana' => 'Esta Semana',
-        'mes'    => 'Este Mes',
-        'anio'   => 'Este Año',
-        'todos'  => 'Histórico',
+    // Paleta semántica por módulo (Soplado = Verde #10b981, CPU = Azul #2563eb, Portátiles = Ámbar #f59e0b)
+    $paletaModulos = [
+        'cpu'        => ['hex' => '#2563eb', 'bg' => 'rgba(37, 99, 235, 0.12)', 'text' => '#2563eb'],
+        'soplado'    => ['hex' => '#10b981', 'bg' => 'rgba(16, 185, 129, 0.14)', 'text' => '#059669'],
+        'portatiles' => ['hex' => '#f59e0b', 'bg' => 'rgba(245, 158, 11, 0.14)', 'text' => '#d97706'],
     ];
-    $modulosSelect = [
-        'todos'      => 'Todos los módulos',
-        'cpu'        => 'Diagnóstico CPU',
-        'soplado'    => 'Mantenimiento Soplado',
-        'portatiles' => 'Portátiles',
-        'monitores'  => 'Monitores',
-        'diademas'   => 'Diademas',
-    ];
-    $filtrosBase = array_filter([
-        'analista_id' => request('analista_id'),
-        'modulo'      => ($moduloActivo !== 'todos') ? $moduloActivo : null,
-    ]);
-    $filtrosActuales = array_filter([
-        'periodo'     => $periodoActivo,
-        'analista_id' => request('analista_id'),
+
+    $lineasActivas = collect($lineas ?? [])
+        ->reject(fn($l) => in_array($l['clave'], ['monitores', 'diademas']))
+        ->map(function ($l) use ($paletaModulos) {
+            $l['color_hex'] = $paletaModulos[$l['clave']]['hex'] ?? '#64748b';
+            return $l;
+        })
+        ->values();
+
+    $lineasConActividad = $lineasActivas
+        ->filter(fn($l) => (int) ($l['total'] ?? 0) > 0)
+        ->values();
+
+    $estadosList = collect($estadosInventario ?? []);
+    $totalInventarioCanonico = $estadosList->sum('cantidad');
+
+    $exportParams = array_filter([
+        'modulo'      => $modulo ?? 'todos',
         'fecha_desde' => request('fecha_desde'),
         'fecha_hasta' => request('fecha_hasta'),
     ]);
-    $valorDesde = request('fecha_desde') ?: (!empty($fechaDesde) ? \Carbon\Carbon::parse($fechaDesde)->format('Y-m-d') : '');
-    $valorHasta = request('fecha_hasta') ?: (!empty($fechaHasta) ? \Carbon\Carbon::parse($fechaHasta)->format('Y-m-d') : '');
 @endphp
 
-<!-- 1. ENCABEZADO Y FILTROS GLOBALES -->
-<div class="d-flex flex-wrap justify-content-between align-items-start align-items-xl-center gap-3 mb-4">
-    <div>
-        <h1 class="mes-title fs-4">Dashboard Operativo</h1>
-        <p class="mes-subtitle">
-            <i class="fa-regular fa-calendar-check text-teal me-1"></i><span id="labelPeriodoActivo">{{ $labelPeriodo }}</span>
-            <span id="labelAnalistaActivo" class="mes-badge mes-badge-teal ms-2 {{ empty($nombreAnalista) ? 'd-none' : '' }}">
-                <i class="fa-solid fa-user-check"></i><span id="labelAnalistaTxt">{{ $nombreAnalista ?? '' }}</span>
-            </span>
-            @if ($moduloActivo !== 'todos')
-                <span class="mes-badge mes-badge-{{ $moduloActivo }} ms-1">
-                    <i class="fa-solid fa-filter"></i>{{ $modulosSelect[$moduloActivo] ?? $moduloActivo }}
-                </span>
-            @endif
-        </p>
-    </div>
+<div class="container-fluid px-0 px-md-1">
 
-    <div class="d-flex flex-wrap align-items-center gap-2">
-        <!-- Segmentos de período -->
-        <nav class="mes-segmented flex-wrap" aria-label="Filtro de período" id="segmentedPeriodo">
-            @foreach ($segmentos as $valor => $texto)
-                @php $esActivo = !$rangoActivo && ($periodoActivo === $valor); @endphp
-                <a href="{{ route('dashboard', array_merge($filtrosBase, ['periodo' => $valor])) }}"
-                   data-periodo="{{ $valor }}"
-                   class="mes-seg-btn text-decoration-none {{ $esActivo ? 'bg-teal text-white' : 'text-muted' }}"
-                   @if ($esActivo) aria-current="page" @endif>{{ $texto }}</a>
-            @endforeach
-        </nav>
+    {{-- CABECERA, FILTRO POR RANGO DE FECHAS Y DESCARGA DE BITÁCORA --}}
+    <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3 mb-4">
+        <div class="flex-shrink-0">
+            <h1 class="h4 fw-bold text-dark mb-1">Dashboard Operativo</h1>
+            <p class="text-muted small mb-0">
+                <i class="far fa-calendar-alt me-1 text-primary"></i>
+                Período consultado: <strong class="text-dark">{{ $labelPeriodo }}</strong>
+            </p>
+        </div>
 
-        <!-- Formulario de filtros avanzados (Analista + Rango de Fechas) -->
-        <form method="GET" action="{{ route('dashboard') }}" id="formFiltrosDashboard" class="d-flex flex-wrap align-items-center gap-2 bg-white border px-2 py-1 shadow-sm" style="border-radius: 12px;">
-            <input type="hidden" name="periodo" value="{{ $periodoActivo }}">
-            @if ($moduloActivo !== 'todos')
-                <input type="hidden" name="modulo" value="{{ $moduloActivo }}">
+        <form method="GET" action="{{ route('dashboard') }}" class="dash-filter-bar row g-2 align-items-center shadow-sm w-100 w-xl-auto m-0">
+            @if(($modulo ?? 'todos') !== 'todos')
+                <input type="hidden" name="modulo" value="{{ $modulo }}">
             @endif
 
-            @if (empty($esRestringido) && isset($analistas) && $analistas->isNotEmpty())
-                <div class="d-flex align-items-center gap-1">
-                    <label for="filtroAnalistaSelect" class="small text-muted fw-semibold mb-0" style="font-size: 0.74rem;">
-                        <i class="fa-solid fa-user text-teal"></i>
-                    </label>
-                    <select name="analista_id" id="filtroAnalistaSelect" class="form-select form-select-sm border-0 bg-light py-0 px-2" style="font-size: 0.78rem; height: 28px; min-width: 145px; border-radius: 6px;" onchange="this.form.submit()">
-                        <option value="todos">Todos los analistas</option>
-                        @foreach ($analistas as $a)
-                            <option value="{{ $a->id }}" {{ (string) request('analista_id') === (string) $a->id ? 'selected' : '' }}>
-                                {{ $a->nombre }}
-                            </option>
-                        @endforeach
-                    </select>
+            <div class="col-12 col-sm-6 col-lg-auto dash-date-field">
+                <label for="fecha_desde" class="dash-date-label">Desde:</label>
+                <input type="date"
+                       id="fecha_desde"
+                       name="fecha_desde"
+                       class="form-control form-control-sm flex-grow-1"
+                       value="{{ request('fecha_desde', $fechaDesde ? \Carbon\Carbon::parse($fechaDesde)->format('Y-m-d') : '') }}">
+            </div>
+
+            <div class="col-12 col-sm-6 col-lg-auto dash-date-field">
+                <label for="fecha_hasta" class="dash-date-label">Hasta:</label>
+                <input type="date"
+                       id="fecha_hasta"
+                       name="fecha_hasta"
+                       class="form-control form-control-sm flex-grow-1"
+                       value="{{ request('fecha_hasta', $fechaHasta ? \Carbon\Carbon::parse($fechaHasta)->format('Y-m-d') : '') }}">
+            </div>
+
+            @php $hayFechas = request()->filled('fecha_desde') || request()->filled('fecha_hasta'); @endphp
+
+            <div class="{{ $hayFechas ? 'col-6' : 'col-12' }} col-sm-auto d-grid d-sm-flex">
+                <button type="submit" class="btn btn-primary btn-sm fw-semibold text-nowrap">
+                    <i class="fas fa-filter me-1"></i> Filtrar
+                </button>
+            </div>
+
+            @if($hayFechas)
+                <div class="col-6 col-sm-auto d-grid d-sm-flex">
+                    <a href="{{ route('dashboard', ($modulo ?? 'todos') !== 'todos' ? ['modulo' => $modulo] : []) }}"
+                       class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center justify-content-center"
+                       title="Limpiar filtro de fechas">
+                        <i class="fas fa-undo me-1 d-sm-none"></i><span class="d-sm-none">Limpiar</span><i class="fas fa-undo d-none d-sm-inline"></i>
+                    </a>
                 </div>
             @endif
 
-            <div class="d-flex align-items-center gap-1">
-                <label for="exportFechaDesde" class="small text-muted fw-semibold mb-0" style="font-size: 0.74rem;">Desde:</label>
-                <input type="date" name="fecha_desde" id="exportFechaDesde" class="form-control form-control-sm bg-light border-0 py-0 px-2" style="font-size: 0.78rem; height: 28px; width: 128px; border-radius: 6px;" title="Fecha desde" value="{{ $valorDesde }}">
-            </div>
-            <div class="d-flex align-items-center gap-1">
-                <label for="exportFechaHasta" class="small text-muted fw-semibold mb-0" style="font-size: 0.74rem;">Hasta:</label>
-                <input type="date" name="fecha_hasta" id="exportFechaHasta" class="form-control form-control-sm bg-light border-0 py-0 px-2" style="font-size: 0.78rem; height: 28px; width: 128px; border-radius: 6px;" title="Fecha hasta" value="{{ $valorHasta }}">
-            </div>
-
-            <button type="submit" class="btn btn-sm bg-teal text-white fw-semibold px-2 py-0" style="height: 28px; font-size: 0.76rem; border-radius: 7px;" title="Aplicar rango de fechas al Dashboard">
-                <i class="fa-solid fa-filter me-1"></i>Filtrar
-            </button>
-
-            @if ($rangoActivo || $moduloActivo !== 'todos' || (request('analista_id') && request('analista_id') !== 'todos'))
-                <a href="{{ route('dashboard', ['periodo' => 'dia']) }}" class="btn btn-sm btn-outline-secondary px-2 py-0 d-inline-flex align-items-center" style="height: 28px; font-size: 0.76rem; border-radius: 7px;" title="Limpiar filtros">
-                    <i class="fa-solid fa-rotate-left"></i>
+            <div class="col-12 col-sm-auto ms-sm-auto ms-lg-0 d-grid d-sm-flex">
+                <a id="btnDescargarExcel"
+                   href="{{ route('dashboard.exportar', $exportParams) }}"
+                   class="btn btn-success btn-sm fw-semibold text-nowrap d-inline-flex align-items-center justify-content-center">
+                    <i class="fas fa-file-csv me-1"></i> Descargar Bitácora
                 </a>
-            @endif
+            </div>
         </form>
     </div>
-</div>
 
-<!-- 2. FILA SUPERIOR · KPIs -->
-<div class="row g-3 mb-3">
-    <!-- KPI 1 -->
-    <div class="col-12 col-md-6 col-xl-3">
-        <div class="mes-card mes-kpi h-100">
-            <div class="d-flex align-items-start gap-3">
-                <div class="mes-kpi-icon"><i class="fa-regular fa-calendar-check"></i></div>
-                <div class="min-w-0">
-                    <p class="mes-kpi-label">Total Intervenciones</p>
-                    <p class="mes-kpi-value" id="kpiTotalIntervenidas">{{ number_format((int) $totalIntervenciones) }}</p>
-                    <p class="mes-kpi-sub" id="kpiSubPeriodo">{{ $labelPeriodo }}</p>
+    {{-- FILA 1: 3 KPIS EJECUTIVOS GLOBALES --}}
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-md-4">
+            <div class="kpi-card p-3 h-100 shadow-sm">
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                    <div>
+                        <span class="text-muted small fw-semibold text-uppercase">Total Intervenciones</span>
+                        <h2 class="h3 fw-bold text-dark mt-1 mb-0">{{ number_format($totalIntervenciones) }}</h2>
+                        <small class="text-muted">Registros operativos en el rango</small>
+                    </div>
+                    <div class="bg-primary bg-opacity-10 text-primary rounded-3 p-2 flex-shrink-0">
+                        <i class="fas fa-chart-line fa-lg"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-md-4">
+            <div class="kpi-card p-3 h-100 shadow-sm">
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                    <div>
+                        <span class="text-muted small fw-semibold text-uppercase">Efectividad Inventario</span>
+                        <h2 class="h3 fw-bold text-success mt-1 mb-0">{{ $statsInventario['porcentaje'] ?? 0 }}%</h2>
+                        <small class="text-muted">{{ number_format($statsInventario['total_intervenidos_global'] ?? 0) }} equipos gestionados</small>
+                    </div>
+                    <div class="bg-success bg-opacity-10 text-success rounded-3 p-2 flex-shrink-0">
+                        <i class="fas fa-check-double fa-lg"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-md-4">
+            <div class="kpi-card p-3 h-100 shadow-sm">
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                    <div>
+                        <span class="text-muted small fw-semibold text-uppercase">Analistas Activos</span>
+                        <h2 class="h3 fw-bold text-dark mt-1 mb-0">{{ $analistasActivosHoy }} <span class="fs-6 text-muted fw-normal">/ {{ $totalAnalistas }}</span></h2>
+                        <small class="text-muted">Con actividad en turno actual</small>
+                    </div>
+                    <div class="bg-info bg-opacity-10 text-info rounded-3 p-2 flex-shrink-0">
+                        <i class="fas fa-users fa-lg"></i>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- KPI 2 -->
-    <div class="col-12 col-md-6 col-xl-3">
-        <div class="mes-card mes-kpi h-100">
-            <div class="d-flex align-items-start gap-3">
-                <div class="mes-kpi-icon"><i class="fa-solid fa-chart-line"></i></div>
-                <div class="min-w-0">
-                    <p class="mes-kpi-label">Efectividad Taller</p>
-                    <p class="mes-kpi-value"><span id="kpiPorcentaje">{{ $statsInventario['porcentaje'] }}</span>%</p>
-                    <span id="kpiDeltaBadge" class="mes-badge {{ $deltaPositivo ? 'mes-badge-teal' : 'mes-badge-red' }}">
-                        <i class="fa-solid {{ $deltaPositivo ? 'fa-arrow-trend-up' : 'fa-arrow-trend-down' }}"></i>
-                        <span id="kpiDeltaTxt">{{ $deltaPositivo ? '+' : '' }}{{ $delta }}% vs semana anterior</span>
+    {{-- FILA 2: ESTADOS CANÓNICOS DEL INVENTARIO EN PÍLDORAS INTERACTIVAS --}}
+    @if($estadosList->isNotEmpty())
+    <div class="kpi-card p-3 mb-4 shadow-sm">
+        <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 pb-2 mb-3 border-bottom">
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-primary bg-opacity-10 text-primary p-2 rounded-2 flex-shrink-0">
+                    <i class="fas fa-project-diagram"></i>
+                </span>
+                <div>
+                    <h2 class="h6 fw-bold text-dark mb-0">Estado del Inventario</h2>
+                    <small class="text-muted">Toca cualquier estado para auditarlo en Inventario</small>
+                </div>
+            </div>
+            <span class="badge bg-light text-dark border px-3 py-2 rounded-pill align-self-start align-self-sm-center">
+                Total inventario: <strong class="text-primary" id="totalEstadosCanonicos">{{ number_format($totalInventarioCanonico) }}</strong>
+            </span>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2" id="gridEstadosCanonicos">
+            @foreach($estadosList as $st)
+                @php
+                    $colorRaw = (string) ($st['color'] ?? 'secondary');
+                    $dotColor = str_starts_with($colorRaw, '#')
+                        ? $colorRaw
+                        : match($colorRaw) {
+                            'sky', 'info'       => '#0284c7',
+                            'amber', 'warning'  => '#d97706',
+                            'green', 'success'  => '#16a34a',
+                            'indigo', 'primary' => '#4f46e5',
+                            'red', 'danger'     => '#dc2626',
+                            default             => '#64748b',
+                        };
+                @endphp
+                <a href="{{ $st['url'] }}"
+                   class="state-pill-btn text-decoration-none"
+                   data-estado-canonico="{{ $st['estado'] }}"
+                   title="Ver {{ $st['label'] }} en Inventario">
+                    <span class="rounded-circle d-inline-block flex-shrink-0" style="width: 8px; height: 8px; background-color: {{ $dotColor }};"></span>
+                    <span class="small fw-medium text-secondary">{{ $st['label'] }}</span>
+                    <span class="badge bg-light text-dark border rounded-pill fw-bold state-counter">
+                        {{ number_format($st['cantidad']) }}
                     </span>
-                </div>
-            </div>
+                </a>
+            @endforeach
         </div>
     </div>
+    @endif
 
-    <!-- KPI 3 -->
-    <div class="col-12 col-md-6 col-xl-3">
-        <div class="mes-card mes-kpi h-100">
-            <div class="d-flex align-items-start gap-3">
-                <div class="mes-kpi-icon"><i class="fa-solid fa-users"></i></div>
-                <div class="min-w-0">
-                    <p class="mes-kpi-label">Analistas Activos</p>
-                    <p class="mes-kpi-value">
-                        <span id="kpiAnalistasActivos">{{ (int) $analistasActivosHoy }}</span>
-                        <small>/ <span id="kpiAnalistasTotal">{{ (int) $totalAnalistas }}</span></small>
-                    </p>
-                    <p class="mes-kpi-sub">Turno actual (hoy)</p>
-                </div>
+    {{-- FILA 3: GRÁFICO DE PASTEL PROTAGONISTA A ANCHO COMPLETO --}}
+    <div class="kpi-card p-3 p-md-4 mb-4 shadow-sm">
+        <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
+            <div>
+                <h2 class="h5 fw-bold text-dark mb-0">Distribución por Línea Técnica</h2>
+                <small class="text-muted">Haz clic en cualquier porción del pastel o módulo para desplegar el detalle por analista</small>
             </div>
-        </div>
-    </div>
-
-    <!-- KPI 4 -->
-    <div class="col-12 col-md-6 col-xl-3">
-        <div class="mes-card mes-kpi h-100">
-            <div class="d-flex align-items-start gap-3">
-                <div class="mes-kpi-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
-                <div class="min-w-0">
-                    <p class="mes-kpi-label">Equipos Pendientes / Baja</p>
-                    <p class="mes-kpi-value" id="kpiPendientes">{{ number_format((int) $statsInventario['pendientes']) }}</p>
-                    @php
-                        $hasBaja = $totalBaja > 0;
-                        $colorBadge = $hasBaja ? 'mes-badge-red' : 'mes-badge-amber';
-                        $iconoBadge = $hasBaja ? 'fa-triangle-exclamation' : 'fa-circle-exclamation';
-                        $textoBadge = $hasBaja ? 'Equipos en Baja' : 'Requiere atención';
-                    @endphp
-                    <span class="mes-badge {{ $colorBadge }}" id="badgeBajaContainer">
-                        <i class="fa-solid {{ $iconoBadge }}"></i><span id="badgeBajaText">{{ $textoBadge }}</span>
-                        <span class="opacity-75">· <span id="kpiBaja">{{ (int) $totalBaja }}</span> en baja</span>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                @if(($modulo ?? 'todos') !== 'todos')
+                    @php $colorBadgeActivo = $paletaModulos[$modulo]['hex'] ?? '#2563eb'; @endphp
+                    <span class="badge text-white" style="background-color: {{ $colorBadgeActivo }};">
+                        Módulo: {{ strtoupper($modulo) }}
                     </span>
-                </div>
+                @else
+                    <span class="badge bg-light text-secondary border">Todos los módulos</span>
+                @endif
+                <span class="badge bg-light text-dark border px-3 py-2 rounded-pill">
+                    Total atendido: <strong class="text-primary">{{ number_format($totalIntervenciones) }}</strong>
+                </span>
             </div>
         </div>
-    </div>
-</div>
 
-<!-- 2.5. DESGLOSE DE MÁQUINAS INTERVENIDAS POR MÓDULO -->
-<div class="mb-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
-        <span class="small fw-semibold text-muted text-uppercase" style="letter-spacing: 0.5px;">
-            <i class="fa-solid fa-layer-group text-teal me-1"></i>Máquinas Intervenidas por Módulo · {{ $labelPeriodo }}
-        </span>
-        @if ($moduloActivo !== 'todos')
-            <a href="{{ route('dashboard', array_merge($filtrosActuales, ['modulo' => 'todos'])) }}" class="small text-teal text-decoration-none fw-semibold">
-                <i class="fa-solid fa-xmark me-1"></i>Mostrar todos los módulos
-            </a>
+        @if($lineasConActividad->isNotEmpty())
+            <div class="row align-items-center g-4 py-2">
+                <div class="col-12 col-lg-6">
+                    <div class="position-relative mx-auto" style="width: 100%; max-width: 340px; height: 270px;">
+                        <canvas id="graficoPastelModulos"></canvas>
+                    </div>
+                </div>
+                <div class="col-12 col-lg-6">
+                    <div class="d-flex flex-column gap-2">
+                        @foreach($lineasConActividad as $l)
+                            @php
+                                $esSeleccionado = (($modulo ?? 'todos') === $l['clave']);
+                                $estilo = $paletaModulos[$l['clave']] ?? ['hex' => '#64748b', 'bg' => '#f1f5f9', 'text' => '#475569'];
+                            @endphp
+                            <div class="legend-module-btn mod-{{ $l['clave'] }} {{ $esSeleccionado ? 'selected' : '' }}"
+                                 onclick="toggleModuloHistorial('{{ $l['clave'] }}')">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <div class="d-flex align-items-center gap-3 min-w-0">
+                                        <span class="rounded-circle d-inline-block flex-shrink-0" style="width: 14px; height: 14px; background-color: {{ $estilo['hex'] }};"></span>
+                                        <div class="text-truncate">
+                                            <div class="fw-bold text-dark text-truncate">{{ $l['nombre'] }}</div>
+                                            <small class="text-muted">{{ number_format($l['total']) }} {{ $l['etiqueta_unicos'] }} atendidos</small>
+                                        </div>
+                                    </div>
+                                    <span class="badge rounded-pill fs-6 px-3 py-1 flex-shrink-0" style="background-color: {{ $estilo['bg'] }}; color: {{ $estilo['text'] }};">
+                                        {{ $l['participacion'] }}%
+                                    </span>
+                                </div>
+                                @if (!empty($l['meta_activa']) && !empty($l['meta_periodo']))
+                                    @php
+                                        $semBar = match($l['semaforo'] ?? 'danger') {
+                                            'success' => 'bg-success',
+                                            'warning' => 'bg-warning',
+                                            default   => 'bg-danger',
+                                        };
+                                    @endphp
+                                    <div class="mt-2 pt-2 border-top">
+                                        <div class="d-flex justify-content-between align-items-center text-muted mb-1" style="font-size: 0.72rem;">
+                                            <span>{{ number_format((int) $l['total']) }} / {{ number_format((int) $l['meta_periodo']) }} meta</span>
+                                            <strong class="text-dark">{{ $l['cumplimiento_pct'] }}%</strong>
+                                        </div>
+                                        <div class="progress" style="height: 5px; background-color: #e2e8f0;">
+                                            <div class="progress-bar {{ $semBar }}" role="progressbar" style="width: {{ min(100, (float) $l['cumplimiento_pct']) }}%;"></div>
+                                        </div>
+                                    </div>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            </div>
+        @else
+            <div class="text-center py-5 px-3 text-muted bg-light bg-opacity-50 rounded-3 border border-dashed">
+                <i class="fas fa-chart-pie fa-2x mb-2 opacity-50 d-block"></i>
+                <div class="fw-semibold text-dark mb-1">Sin actividad registrada en este período</div>
+                <small>No hay registros en ninguna línea técnica (Diagnóstico CPU, Soplado o Portátiles) para el rango de fechas consultado.</small>
+            </div>
         @endif
     </div>
-    <div class="row row-cols-2 row-cols-md-3 row-cols-xl-5 g-3" id="tarjetasModulos">
-        @foreach ($lineas as $l)
-            @php
-                $esModActivo = ($moduloActivo === $l['clave']);
-                $paramsMod = array_merge($filtrosActuales, ['modulo' => $esModActivo ? 'todos' : $l['clave']]);
-            @endphp
-            <div class="col">
-                <a href="{{ route('dashboard', $paramsMod) }}" class="mes-mod-card h-100 {{ $esModActivo ? 'active' : '' }}" title="Clic para filtrar historial por {{ $l['nombre'] }}">
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <span class="mes-mod-icon mes-mod-icon-{{ $l['clave'] }}">
-                            <i class="fa-solid {{ $l['icono'] }}"></i>
-                        </span>
-                        <span class="mes-badge mes-badge-{{ $l['clave'] }}">{{ $l['participacion'] }}%</span>
-                    </div>
-                    <div class="mes-mod-value">{{ number_format((int) $l['total']) }}</div>
-                    <div class="fw-semibold text-dark mt-1" style="font-size: 0.84rem;">{{ $l['nombre'] }}</div>
-                    <div class="text-muted" style="font-size: 0.73rem;">
-                        {{ number_format((int) $l['unicos']) }} {{ $l['etiqueta_unicos'] }}
-                    </div>
-                </a>
-            </div>
-        @endforeach
-    </div>
-</div>
 
-<!-- 3. CUADRÍCULA PRINCIPAL -->
-<div class="row g-3 mb-4">
-    <!-- A. Historial de Intervenciones -->
-    <div class="col-12 col-lg-8">
-        <div class="mes-card h-100 d-flex flex-column">
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 p-4 pb-3">
+    {{-- FILA 4: PRODUCCIÓN POR ANALISTA BAJO DEMANDA (SOLO CON REGISTROS > 0) --}}
+    @if(($modulo ?? 'todos') !== 'todos')
+        @php
+            $lineaActiva = $lineasActivas->firstWhere('clave', $modulo);
+            $listaAnalistas = collect($produccionPorAnalista ?? []);
+            $totalModulo = $listaAnalistas->sum('total');
+            $colorTema = $paletaModulos[$modulo]['hex'] ?? '#2563eb';
+            $bgTema = $paletaModulos[$modulo]['bg'] ?? 'rgba(37, 99, 235, 0.12)';
+            $textTema = $paletaModulos[$modulo]['text'] ?? '#2563eb';
+        @endphp
+
+        <div id="seccionHistorialModulo" class="card border-0 shadow-sm rounded-4 overflow-hidden">
+            <div class="card-header bg-white py-3 px-3 px-md-4 d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 border-bottom">
                 <div>
-                    <h2 class="mes-title">Historial de Intervenciones</h2>
-                    <p class="mes-subtitle">Registros por módulo y analista ·
-                        <span id="tablaCountBadge" class="fw-semibold text-dark">{{ number_format($maquinasIntervenidas->total()) }}</span> en total</p>
+                    <h3 class="h6 fw-bold text-dark mb-0">
+                        Producción por Analista — {{ $lineaActiva['nombre'] ?? strtoupper($modulo) }}
+                    </h3>
+                    <small class="text-muted">
+                        Solo analistas con registros en el período ({{ number_format($totalModulo) }} unidades en total)
+                    </small>
                 </div>
 
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <select id="filtroModuloSelect" class="form-select form-select-sm bg-light" style="font-size: 0.8rem; width: auto; min-width: 175px; border-radius: 8px;" onchange="cambiarFiltroModulo(this.value)">
-                        @foreach ($modulosSelect as $modVal => $modTxt)
-                            <option value="{{ $modVal }}" {{ $moduloActivo === $modVal ? 'selected' : '' }}>{{ $modTxt }}</option>
-                        @endforeach
-                    </select>
-
-                    <a href="#" id="btnDescargarExcel" class="btn btn-sm btn-outline-success d-inline-flex align-items-center gap-2 fw-semibold px-3 py-1 shadow-sm bg-white" style="border-radius: 8px;" title="Descargar Excel completo con todos los campos ingresados por los analistas">
-                        <i class="fa-solid fa-file-excel text-success"></i>
-                        <span>Descargar Bitácora</span>
+                    <a href="{{ route('dashboard.exportar', $exportParams) }}" class="btn btn-success btn-sm fw-semibold">
+                        <i class="fas fa-file-csv me-1"></i> Descargar Bitácora
                     </a>
+                    <button type="button" onclick="toggleModuloHistorial('todos')" class="btn btn-outline-secondary btn-sm">
+                        <i class="fas fa-times me-1"></i> Ocultar
+                    </button>
                 </div>
             </div>
 
-            <div class="px-4 pb-3 flex-grow-1">
-                <div class="d-flex flex-column gap-2" id="listaCronograma">
-                    @forelse ($maquinasIntervenidas as $m)
-                        @php
-                            $placa = $m['placa'];
-                            $serial = $m['serial'];
-                            $analista = trim((string) ($m['analista_intervencion'] ?? ''));
-                            $partes = preg_split('/\s+/', $analista, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-                            $iniciales = $analista !== ''
-                                ? mb_strtoupper(mb_substr($partes[0], 0, 1) . (count($partes) > 1 ? mb_substr(end($partes), 0, 1) : ''))
-                                : '?';
-                        @endphp
-                        <div class="pbi-schedule-item">
-                            <div>
-                                <div class="pbi-time">{{ $m['hora'] }}</div>
-                                <div class="pbi-time-label">{{ $m['fecha_corta'] ?: 'Hora' }}</div>
-                            </div>
-                            <div class="min-w-0">
-                                <div class="pbi-plate">{{ $placa }}</div>
-                                <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
-                                    <span class="mes-badge mes-badge-{{ $m['modulo'] }}">{{ $m['modulo_label'] }}</span>
-                                    <span class="mes-badge mes-badge-{{ $m['estado_tono'] }}">{{ $m['estado_label'] }}</span>
-                                    <span class="pbi-serial"><i class="fa-solid fa-barcode me-1"></i>{{ $serial }}</span>
-                                </div>
-                            </div>
-                            <div class="pbi-analyst">
-                                @if ($analista !== '')
-                                    <span class="pbi-avatar">{{ $iniciales }}</span>
-                                    <span class="txt">{{ $analista }}</span>
-                                @else
-                                    <span class="text-muted">Sin analista</span>
-                                @endif
-                            </div>
-                            <div class="pbi-action text-md-end">
-                                @if (!empty($m['detalle_url']))
-                                    <a href="{{ $m['detalle_url'] }}" class="btn-mes-outline d-inline-block">Ver Detalle</a>
-                                @else
-                                    <span class="btn-mes-outline d-inline-block disabled">Ver Detalle</span>
-                                @endif
-                            </div>
-                        </div>
-                    @empty
-                        <div class="mes-empty">
-                            <i class="fa-regular fa-calendar-xmark"></i>
-                            <span class="fw-semibold">No hay intervenciones registradas para los filtros seleccionados.</span>
-                        </div>
-                    @endforelse
-                </div>
-            </div>
-
-            <div class="mes-pager px-4 py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <span class="text-muted small">
-                    Mostrando {{ $maquinasIntervenidas->firstItem() ?? 0 }}–{{ $maquinasIntervenidas->lastItem() ?? 0 }}
-                    de {{ number_format($maquinasIntervenidas->total()) }} intervenciones
-                </span>
-                @if ($maquinasIntervenidas->hasPages())
-                    {{ $maquinasIntervenidas->links() }}
-                @endif
+            <div class="table-responsive">
+                <table class="table table-hover table-historial mb-0">
+                    <thead>
+                        <tr>
+                            <th>Analista</th>
+                            <th class="text-center">Cantidad Realizada</th>
+                            <th style="min-width: 180px; width: 30%;">Participación en el Módulo</th>
+                            <th class="text-end">Cumplimiento Meta</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse($listaAnalistas as $item)
+                            @php
+                                $pct = $totalModulo > 0 ? round(($item->total / $totalModulo) * 100, 1) : 0;
+                                $badgeMeta = match($item->semaforo ?? 'danger') {
+                                    'success' => 'bg-success-subtle text-success border border-success-subtle',
+                                    'warning' => 'bg-warning-subtle text-dark border border-warning-subtle',
+                                    default   => 'bg-danger-subtle text-danger border border-danger-subtle',
+                                };
+                            @endphp
+                            <tr>
+                                <td class="fw-semibold text-dark">
+                                    <i class="fas fa-user-check me-2" style="color: {{ $textTema }};"></i> {{ $item->analista }}
+                                </td>
+                                <td class="text-center">
+                                    <span class="badge fs-6 fw-bold px-3 py-1" style="background-color: {{ $bgTema }}; color: {{ $textTema }};">
+                                        {{ number_format($item->total) }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <div class="progress flex-grow-1" style="height: 8px;">
+                                            <div class="progress-bar" style="width: {{ $pct }}%; background-color: {{ $colorTema }};"></div>
+                                        </div>
+                                        <span class="small fw-semibold text-muted" style="min-width: 45px;">{{ $pct }}%</span>
+                                    </div>
+                                </td>
+                                <td class="text-end">
+                                    @if (!empty($item->meta_activa) && !empty($item->meta_analista))
+                                        <span class="badge {{ $badgeMeta }}">
+                                            {{ number_format((int) $item->total) }} / {{ number_format((int) $item->meta_analista) }} ({{ $item->cumplimiento_pct }}%)
+                                        </span>
+                                    @else
+                                        <span class="text-muted small">Sin meta</span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="4" class="text-center py-4 text-muted">
+                                    <i class="fas fa-user-slash fa-2x mb-2 d-block opacity-50"></i>
+                                    Ningún analista registró unidades en este módulo durante el rango seleccionado.
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
             </div>
         </div>
-    </div>
+    @endif
 
-    <!-- B. Rendimiento de Líneas Técnicas -->
-    <div class="col-12 col-lg-4">
-        <div class="mes-card h-100 d-flex flex-column p-4">
-            <div class="mb-3">
-                <h2 class="mes-title">Participación por Línea Técnica</h2>
-                <p class="mes-subtitle">Volumen atendido por módulo · <span id="lineasPeriodoTxt">{{ $labelPeriodo }}</span></p>
-            </div>
-
-            <div class="d-flex flex-column gap-3 flex-grow-1" id="listaLineas">
-                @foreach ($lineas as $l)
-                    @php $pctParticipacion = (float) ($l['participacion'] ?? 0); @endphp
-                    <div class="mes-line-card">
-                        <div class="d-flex justify-content-between align-items-center mb-2">
-                            <div class="d-flex align-items-center gap-2">
-                                <span class="mes-line-ic"><i class="fa-solid {{ $l['icono'] }}"></i></span>
-                                <span class="fw-semibold" style="font-size:.88rem;">{{ $l['nombre'] }}</span>
-                            </div>
-                            <span class="fw-bold" style="font-size:.95rem;">{{ number_format((int) $l['total']) }}</span>
-                        </div>
-                        <div class="mes-progress"><div class="mes-progress-bar" style="width: {{ min(100, $pctParticipacion) }}%;"></div></div>
-                        <div class="d-flex justify-content-between align-items-center text-muted mt-2" style="font-size:.74rem;">
-                            <span><strong class="text-dark">{{ $pctParticipacion }}%</strong> del total</span>
-                            <span>{{ number_format((int) $l['unicos']) }} {{ $l['etiqueta_unicos'] }}</span>
-                        </div>
-                    </div>
-                @endforeach
-            </div>
-
-            @canany(['cpus.registrar', 'soplado.registrar', 'portatiles.registrar'])
-            <div class="dropdown mt-4">
-                <button class="btn btn-mes-teal w-100" type="button" id="btnRegistrarIntervencion" data-bs-toggle="dropdown" aria-expanded="false">
-                    <i class="fa-solid fa-plus me-1"></i> Registrar Intervención
-                </button>
-                <ul class="dropdown-menu w-100 shadow border-0 p-2" style="border-radius:12px;" aria-labelledby="btnRegistrarIntervencion">
-                    @can('cpus.registrar')
-                        <li><a class="dropdown-item rounded-2" href="{{ route('equipos.create') }}"><i class="fa-solid fa-desktop me-2 text-teal"></i>Diagnóstico CPU</a></li>
-                    @endcan
-                    @can('soplado.registrar')
-                        <li><a class="dropdown-item rounded-2" href="{{ route('soplado.create') }}"><i class="fa-solid fa-wind me-2 text-teal"></i>Mantenimiento Soplado</a></li>
-                    @endcan
-                    @can('portatiles.registrar')
-                        <li><a class="dropdown-item rounded-2" href="{{ route('portatiles.create') }}"><i class="fa-solid fa-laptop me-2 text-teal"></i>Portátiles</a></li>
-                    @endcan
-                    <li><a class="dropdown-item rounded-2" href="{{ route('monitores.create') }}"><i class="fa-solid fa-tv me-2 text-teal"></i>Monitores</a></li>
-                    <li><a class="dropdown-item rounded-2" href="{{ route('diademas.create') }}"><i class="fa-solid fa-headset me-2 text-teal"></i>Diademas (Lote)</a></li>
-                </ul>
-            </div>
-            @endcanany
-        </div>
-    </div>
 </div>
 @endsection
 
 @section('scripts')
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
-    document.addEventListener('DOMContentLoaded', function () {
-        const inputDesde = document.getElementById('exportFechaDesde');
-        const inputHasta = document.getElementById('exportFechaHasta');
-        const selectModulo = document.getElementById('filtroModuloSelect');
-        const selectAnalista = document.getElementById('filtroAnalistaSelect');
-        if (inputDesde) inputDesde.addEventListener('change', actualizarEnlaceExportar);
-        if (inputHasta) inputHasta.addEventListener('change', actualizarEnlaceExportar);
-        if (selectModulo) selectModulo.addEventListener('change', actualizarEnlaceExportar);
-        if (selectAnalista) selectAnalista.addEventListener('change', actualizarEnlaceExportar);
-        actualizarEnlaceExportar();
-    });
+    const moduloActual = @json($modulo ?? 'todos');
+    const lineasData = @json($lineasConActividad);
 
-    function cambiarFiltroModulo(nuevoModulo) {
+    function toggleModuloHistorial(nuevoModulo) {
         const url = new URL(window.location.href);
-        url.searchParams.set('modulo', nuevoModulo);
+        if (nuevoModulo === 'todos' || nuevoModulo === moduloActual) {
+            url.searchParams.delete('modulo');
+        } else {
+            url.searchParams.set('modulo', nuevoModulo);
+        }
         url.searchParams.delete('page');
         window.location.href = url.toString();
     }
 
-    function actualizarEnlaceExportar() {
-        const btn = document.getElementById('btnDescargarExcel');
-        if (btn) {
-            const periodoActual = '{{ $periodoActivo }}';
-            const analistaSelect = document.getElementById('filtroAnalistaSelect');
-            const analistaActual = analistaSelect ? analistaSelect.value : '{{ request("analista_id") }}';
-            const moduloSelect = document.getElementById('filtroModuloSelect');
-            const moduloActual = moduloSelect ? moduloSelect.value : '{{ $moduloActivo }}';
-            const fechaDesde = document.getElementById('exportFechaDesde')?.value || '';
-            const fechaHasta = document.getElementById('exportFechaHasta')?.value || '';
-
-            const params = new URLSearchParams();
-            if (periodoActual) params.set('periodo', periodoActual);
-            if (analistaActual && analistaActual !== 'todos') params.set('analista_id', analistaActual);
-            if (moduloActual && moduloActual !== 'todos') params.set('modulo', moduloActual);
-            if (fechaDesde) params.set('fecha_desde', fechaDesde);
-            if (fechaHasta) params.set('fecha_hasta', fechaHasta);
-            btn.href = `{{ route('dashboard.exportar') }}?` + params.toString();
-        }
+    function actualizarTarjetasEstadosCanonicos(estados) {
+        if (!Array.isArray(estados)) return;
+        let sumaTotal = 0;
+        estados.forEach(item => {
+            const cant = Number(item.cantidad) || 0;
+            sumaTotal += cant;
+            const pill = document.querySelector(`[data-estado-canonico="${item.estado}"]`);
+            if (pill) {
+                const counter = pill.querySelector('.state-counter');
+                if (counter) counter.textContent = cant.toLocaleString('es-CO');
+                if (item.url) pill.setAttribute('href', item.url);
+            }
+        });
+        const totalEl = document.getElementById('totalEstadosCanonicos');
+        if (totalEl) totalEl.textContent = sumaTotal.toLocaleString('es-CO');
     }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const ctx = document.getElementById('graficoPastelModulos');
+        if (ctx && typeof Chart !== 'undefined' && Array.isArray(lineasData) && lineasData.length > 0) {
+            const labels = lineasData.map(l => l.nombre);
+            const valores = lineasData.map(l => Number(l.total) || 0);
+            const claves = lineasData.map(l => l.clave);
+            const colores = lineasData.map(l => l.color_hex || '#64748b');
+
+            new Chart(ctx, {
+                type: 'pie',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: valores,
+                        backgroundColor: colores,
+                        borderWidth: 3,
+                        borderColor: '#ffffff',
+                        hoverOffset: 10
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    onClick: (_, elements) => {
+                        if (elements.length > 0) {
+                            const idx = elements[0].index;
+                            if (claves[idx]) toggleModuloHistorial(claves[idx]);
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            padding: 10,
+                            callbacks: {
+                                label: function(context) {
+                                    const val = context.parsed || 0;
+                                    const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    const pct = total > 0 ? ((val / total) * 100).toFixed(1) : 0;
+                                    return ` ${context.label}: ${val} equipos (${pct}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        const secHist = document.getElementById('seccionHistorialModulo');
+        if (secHist) {
+            secHist.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+    });
 </script>
 @endsection

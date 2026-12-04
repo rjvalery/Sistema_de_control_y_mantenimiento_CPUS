@@ -10,7 +10,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Exception;
 use App\Traits\FiltraPorPeriodoYPermiso;
+use App\Services\MaquinaEstadosService;
 use App\Services\UploadService;
+use DomainException;
 
 class EquiposController extends Controller
 {
@@ -96,48 +98,68 @@ class EquiposController extends Controller
 
         $origenPieza = ($request->tipo_gestion === 'Intervencion') ? $request->origen_pieza : null;
 
+        $maquinaEstados = app(MaquinaEstadosService::class);
+        $nuevoEstado = $maquinaEstados->resolverEstadoDesdeModulo('equipos', [
+            'estado_actual'          => $request->estado_actual,
+            'estado_limpieza'        => $request->estado_limpieza,
+            'requiere_pasta_termica' => $request->requiere_pasta_termica,
+        ]);
+
         try {
-            DB::transaction(function () use ($request, $nombreArchivo, $nombreAnalista, $descripcionNovedad, $novedadIt, $solucionGarantias, $timestampRegistro, $queVaIntervenir, $placaFinal, $serialFinal, $origenPieza) {
+            DB::transaction(function () use ($request, $nombreArchivo, $nombreAnalista, $descripcionNovedad, $novedadIt, $solucionGarantias, $timestampRegistro, $queVaIntervenir, $placaFinal, $serialFinal, $origenPieza, $maquinaEstados, $nuevoEstado, $user) {
                 $equipo = Equipo::create([
-                    'timestamp_registro'  => $timestampRegistro,
-                    'nombre_analista'     => $nombreAnalista,
-                    'num_traslado'        => $request->num_traslado,
-                    'placa_id'            => $placaFinal,
-                    'serial'              => $serialFinal ?: null,
-                    'tipo_gestion'        => $request->tipo_gestion,
-                    'energiza'            => $request->energiza,
-                    'da_video'            => $request->da_video,
-                    'estado_actual'       => $request->estado_actual,
-                    'que_va_intervenir'   => $queVaIntervenir ?: null,
-                    'origen_pieza'        => $origenPieza,
-                    'descripcion_novedad' => $descripcionNovedad ?: null,
-                    'novedad_it'          => $novedadIt ?: null,
-                    'solucion_garantias'  => $solucionGarantias ?: null,
-                    'motivo_baja'         => $request->motivo_baja,
-                    'ubicacion_destino'   => $request->ubicacion_destino,
-                    'foto_equipo'         => $nombreArchivo,
-                    'evidencia'           => $nombreArchivo,
-                    'fecha_creacion'      => now()
+                    'timestamp_registro'     => $timestampRegistro,
+                    'nombre_analista'        => $nombreAnalista,
+                    'num_traslado'           => $request->num_traslado,
+                    'placa_id'               => $placaFinal,
+                    'serial'                 => $serialFinal ?: null,
+                    'tipo_gestion'           => $request->tipo_gestion,
+                    'energiza'               => $request->energiza,
+                    'da_video'               => $request->da_video,
+                    'estado_limpieza'        => $request->estado_limpieza,
+                    'requiere_pasta_termica' => $request->requiere_pasta_termica,
+                    'estado_actual'          => $request->estado_actual,
+                    'que_va_intervenir'      => $queVaIntervenir ?: null,
+                    'origen_pieza'           => $origenPieza,
+                    'descripcion_novedad'    => $descripcionNovedad ?: null,
+                    'novedad_it'             => $novedadIt ?: null,
+                    'solucion_garantias'     => $solucionGarantias ?: null,
+                    'motivo_baja'            => $request->motivo_baja,
+                    'ubicacion_destino'      => $request->ubicacion_destino,
+                    'foto_equipo'            => $nombreArchivo,
+                    'evidencia'              => $nombreArchivo,
+                    'fecha_creacion'         => now()
                 ]);
 
-                app(\App\Services\InventarioService::class)->marcarComoIntervenido(
-                    $placaFinal,
-                    'Diagnóstico CPU',
-                    $nombreAnalista,
-                    $request->num_traslado,
-                    $serialFinal
-                );
+                $maquinaEstados->transicionar($placaFinal, $nuevoEstado, [
+                    'modulo_clave' => 'equipos',
+                    'modulo'       => 'Diagnóstico CPU',
+                    'analista'     => $nombreAnalista,
+                    'num_traslado' => $request->num_traslado,
+                    'serial'       => $serialFinal,
+                    'forzar_admin' => $user && $user->hasRole('admin'),
+                ]);
             });
 
             if ($request->ajax() || $request->wantsJson()) {
                 return response()->json([
-                    'status'   => 'success',
-                    'message'  => 'Diagnóstico guardado correctamente',
-                    'placa_id' => $placaFinal,
+                    'status'        => 'success',
+                    'message'       => 'Diagnóstico guardado correctamente',
+                    'placa_id'      => $placaFinal,
+                    'estado_activo' => $nuevoEstado->value,
                 ]);
             }
             return redirect()->route('equipos.create')->with('msg', 'Diagnóstico guardado correctamente');
 
+        } catch (DomainException $e) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => $e->getMessage(),
+                    'errors'  => ['placa_id' => [$e->getMessage()]],
+                ], 422);
+            }
+            return back()->withInput()->with('error', $e->getMessage());
         } catch (Exception $e) {
             if ($request->ajax() || $request->wantsJson()) {
                 return response()->json([

@@ -8,8 +8,10 @@ use App\Http\Requests\StorePortatilRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use App\Services\MaquinaEstadosService;
 use App\Services\UploadService;
 use App\Traits\FiltraPorPeriodoYPermiso;
+use DomainException;
 use Exception;
 
 class PortatilesController extends Controller
@@ -246,8 +248,13 @@ class PortatilesController extends Controller
         $origenPieza = ($estadoActual === 'Reparado' && $reparadoPor) ? $reparadoPor : $request->origen_pieza;
         $garantia = ($estadoActual === 'Garantia') ? 'Aplica' : $request->garantia;
 
+        $maquinaEstados = app(MaquinaEstadosService::class);
+        $nuevoEstado = $maquinaEstados->resolverEstadoDesdeModulo('portatiles', [
+            'estado_actual_equipo' => $request->estado_actual_equipo,
+        ]);
+
         try {
-            DB::transaction(function () use ($request, $fotoRuta, $nombreAnalista, $diagnosticoFinal, $garantia, $estadoFinal, $indiquePieza, $indiqueFru, $origenPieza, $placa, $serialFinal) {
+            DB::transaction(function () use ($request, $fotoRuta, $nombreAnalista, $diagnosticoFinal, $garantia, $estadoFinal, $indiquePieza, $indiqueFru, $origenPieza, $placa, $serialFinal, $maquinaEstados, $nuevoEstado, $user) {
                 $data = [
                     'nombre_analista'                => $nombreAnalista,
                     'numero_traslado'                => $request->numero_traslado,
@@ -278,20 +285,32 @@ class PortatilesController extends Controller
 
                 GarantiaPortatil::create($data);
 
-                app(\App\Services\InventarioService::class)->marcarComoIntervenido(
-                    $placa,
-                    'Diagnóstico Portátiles',
-                    $nombreAnalista,
-                    $request->numero_traslado,
-                    $serialFinal
-                );
+                $maquinaEstados->transicionar($placa, $nuevoEstado, [
+                    'modulo_clave' => 'portatiles',
+                    'modulo'       => 'Diagnóstico Portátiles',
+                    'analista'     => $nombreAnalista,
+                    'num_traslado' => $request->numero_traslado,
+                    'serial'       => $serialFinal,
+                    'forzar_admin' => $user && $user->hasRole('admin'),
+                ]);
             });
 
             if ($request->ajax() || $request->wantsJson()) {
-                return response()->json(['message' => 'Guardado correctamente']);
+                return response()->json([
+                    'message'       => 'Guardado correctamente',
+                    'estado_activo' => $nuevoEstado->value,
+                ]);
             }
             return redirect()->route('portatiles.create')->with('msg', 'Guardado correctamente');
 
+        } catch (DomainException $e) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'message' => $e->getMessage(),
+                    'errors'  => ['placa_id_equipo' => [$e->getMessage()]],
+                ], 422);
+            }
+            return back()->withInput()->with('error', $e->getMessage());
         } catch (Exception $e) {
             \Illuminate\Support\Facades\Log::error('Error en PortatilesController@store: ' . $e->getMessage() . ' en ' . $e->getFile() . ':' . $e->getLine());
             if ($request->ajax() || $request->wantsJson()) {

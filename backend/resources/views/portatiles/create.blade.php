@@ -3,284 +3,409 @@
 @section('title', 'Intervención de Portátiles')
 
 @section('content')
-<div class="row justify-content-center">
-    <div class="col-md-10 col-lg-8">
-        <div class="card shadow-sm border-0">
-            <div class="card-header bg-primary text-white py-3">
-                <h5 class="mb-0 fs-6"><i class="fa-solid fa-laptop me-2"></i>Diagnóstico e Intervención de Portátiles</h5>
-            </div>
-            <div class="card-body p-4">
+<div class="container py-3 py-md-4">
+    <div class="row justify-content-center">
+        <div class="col-12 col-lg-9 col-xl-8">
 
-                <form id="formPortatiles" enctype="multipart/form-data" onsubmit="event.preventDefault(); return false;">
-                    @csrf
-                    <div class="row g-3">
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">Nombre del analista *</label>
-                            @if (auth()->user() && auth()->user()->rol === 'analista')
-                                <div class="input-group">
-                                    <span class="input-group-text bg-light text-primary"><i class="fa-solid fa-user-check"></i></span>
-                                    <input type="text" name="nombre_analista" id="nombre_analista" class="form-control bg-light fw-semibold" value="{{ auth()->user()->nombre }}" readonly required>
-                                </div>
-                                <div class="form-text text-muted small"><i class="fa-solid fa-lock me-1 text-success"></i>Sincronizado automáticamente con tu sesión activa.</div>
-                            @else
-                                <select name="nombre_analista" id="nombre_analista" class="form-select" required>
-                                    <option value="" disabled {{ old('nombre_analista') === null ? 'selected' : '' }}>-- Seleccione una opción --</option>
-                                    @if(!empty($analistas))
-                                        @foreach ($analistas as $a)
-                                            <option value="{{ $a->nombre }}" {{ old('nombre_analista') == $a->nombre ? 'selected' : '' }}>
-                                                {{ $a->nombre }}
-                                            </option>
-                                        @endforeach
-                                    @endif
-                                </select>
-                                <div class="form-text text-muted small">Seleccione el analista responsable.</div>
-                            @endif
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">Número de Traslado *</label>
-                            <input type="text" name="numero_traslado" id="numero_traslado" class="form-control" value="{{ old('numero_traslado') }}" placeholder="Ej: 123456" required>
-                        </div>
+            <div class="card border-0 shadow-sm rounded-3 overflow-hidden">
+                {{-- Header limpio homologado con Soplado y CPUs --}}
+                <div class="card-header bg-primary text-white py-3 px-4 d-flex align-items-center gap-3 border-0">
+                    <div class="bg-white bg-opacity-25 rounded-3 p-2 d-flex align-items-center justify-content-center" style="width: 44px; height: 44px;">
+                        <i class="fas fa-laptop-medical fa-lg"></i>
+                    </div>
+                    <div>
+                        <h1 class="h5 mb-0 fw-bold">Diagnóstico e Intervención de Portátiles</h1>
+                        <small class="text-white-50">Control técnico, test Lenovo, repuestos y garantías</small>
+                    </div>
+                </div>
 
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">Placa ID o Serial del equipo *</label>
-                            <div class="input-group">
-                                <input type="text" name="placa_id_equipo" id="placa_id_equipo" class="form-control" value="{{ old('placa_id_equipo') }}" placeholder="Ej: B123456 o Serial" required autocomplete="off">
-                                <input type="hidden" name="serial" id="serial" value="{{ old('serial') }}">
-                                <span class="input-group-text d-none" id="spinner_placa">
-                                    <i class="fa-solid fa-spinner fa-spin text-primary"></i>
-                                </span>
-                            </div>
-                            <div id="inventario_feedback" class="mt-2"></div>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">Tipo de gestión *</label>
-                            <select name="tipo_gestion" id="tipo_gestion" class="form-select" required>
-                                <option value="" disabled {{ old('tipo_gestion') === null ? 'selected' : '' }}>-- Seleccione una opción --</option>
-                                <option value="Diagnostico" {{ old('tipo_gestion') == 'Diagnostico' ? 'selected' : '' }}>Diagnóstico</option>
-                                <option value="Mantenimiento" {{ old('tipo_gestion') == 'Mantenimiento' ? 'selected' : '' }}>Mantenimiento</option>
-                                <option value="Baja" {{ old('tipo_gestion') == 'Baja' ? 'selected' : '' }}>Baja</option>
-                            </select>
-                        </div>
+                <div class="card-body p-3 p-md-4 bg-white">
+                    <form id="formPortatiles" enctype="multipart/form-data" onsubmit="event.preventDefault(); return false;">
+                        @csrf
+                        <input type="hidden" name="serial" id="serial" value="">
 
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">¿Energiza? *</label>
-                            <select name="energiza" id="energiza" class="form-select" required>
-                                <option value="" disabled {{ old('energiza') === null ? 'selected' : '' }}>-- Seleccione una opción --</option>
-                                <option value="Si" {{ old('energiza') == 'Si' ? 'selected' : '' }}>Si</option>
-                                <option value="No" {{ old('energiza') == 'No' ? 'selected' : '' }}>No</option>
-                            </select>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">¿Da video? *</label>
-                            <select name="da_video" id="da_video" class="form-select" required>
-                                <option value="" disabled {{ old('da_video') === null ? 'selected' : '' }}>-- Seleccione una opción --</option>
-                                <option value="Si" {{ old('da_video') == 'Si' ? 'selected' : '' }}>Si</option>
-                                <option value="No" {{ old('da_video') == 'No' ? 'selected' : '' }}>No</option>
-                            </select>
-                        </div>
-
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">¿Realizó test Lenovo? *</label>
-                            <select name="realizo_test_lenovo" id="realizo_test_lenovo" class="form-select" required>
-                                <option value="" disabled {{ old('realizo_test_lenovo') === null ? 'selected' : '' }}>-- Seleccione una opción --</option>
-                                <option value="Si" {{ old('realizo_test_lenovo') == 'Si' ? 'selected' : '' }}>Si</option>
-                                <option value="No" {{ old('realizo_test_lenovo') == 'No' ? 'selected' : '' }}>No</option>
-                            </select>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">Estado actual del equipo *</label>
-                            <select name="estado_actual_equipo" id="estado_actual_equipo" class="form-select" required onchange="evaluarEstadoEquipo(this.value)">
-                                <option value="" disabled {{ old('estado_actual_equipo') === null ? 'selected' : '' }}>-- Seleccione una opción --</option>
-                                <option value="Funcional" {{ old('estado_actual_equipo') == 'Funcional' ? 'selected' : '' }}>Funcional</option>
-                                <option value="Garantia" {{ old('estado_actual_equipo') == 'Garantia' ? 'selected' : '' }}>Garantía</option>
-                                <option value="Novedad" {{ old('estado_actual_equipo') == 'Novedad' ? 'selected' : '' }}>Novedad</option>
-                                <option value="Pendiente repuesto" {{ old('estado_actual_equipo') == 'Pendiente repuesto' ? 'selected' : '' }}>Pendiente repuesto</option>
-                                <option value="Reparado" {{ old('estado_actual_equipo') == 'Reparado' ? 'selected' : '' }}>Reparado</option>
-                                <option value="Baja" {{ old('estado_actual_equipo') == 'Baja' ? 'selected' : '' }}>Baja</option>
-                                <option value="Donacion" {{ old('estado_actual_equipo') == 'Donacion' ? 'selected' : '' }}>Donación</option>
-                            </select>
-                        </div>
-
-                        <!-- SECCIÓN CONDICIONAL A: GARANTÍA -->
-                        <div id="seccion_garantia" class="col-12 d-none">
-                            <div class="p-3 bg-light rounded border border-warning-subtle">
-                                <div class="fw-bold text-dark mb-2">
-                                    <i class="fa-solid fa-shield-halved text-warning me-2"></i>Información de Garantía
-                                </div>
-                                <div class="row g-3">
-                                    <div class="col-md-6">
-                                        <label class="form-label fw-bold">Número de ticket *</label>
-                                        <input type="text" name="numero_ticket" id="numero_ticket" class="form-control" value="{{ old('numero_ticket') }}" placeholder="Ej: TCK-9988">
-                                    </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label fw-bold">Garantía *</label>
-                                        <select name="garantia" id="garantia" class="form-select">
-                                            <option value="" disabled {{ old('garantia') === null ? 'selected' : '' }}>-- Seleccione una opción --</option>
-                                            <option value="Aplica" {{ old('garantia') == 'Aplica' ? 'selected' : '' }}>Aplica</option>
-                                            <option value="No Aplica" {{ old('garantia') == 'No Aplica' ? 'selected' : '' }}>No Aplica</option>
-                                            <option value="En trámite" {{ old('garantia') == 'En trámite' ? 'selected' : '' }}>En trámite</option>
-                                            <option value="Vencida" {{ old('garantia') == 'Vencida' ? 'selected' : '' }}>Vencida</option>
-                                        </select>
-                                    </div>
-                                    <div class="col-12">
-                                        <label class="form-label fw-bold">¿Por qué solicita garantía?</label>
-                                        <textarea name="porque_solicita_garantia" id="porque_solicita_garantia" class="form-control" rows="2" placeholder="Motivo de la solicitud...">{{ old('porque_solicita_garantia') }}</textarea>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- SECCIÓN CONDICIONAL B: DIAGNÓSTICO / NOVEDAD / COMENTARIO -->
-                        <div id="seccion_diagnostico" class="col-12 d-none">
-                            <div class="p-3 bg-light rounded border border-primary-subtle" id="card_diagnostico">
-                                <label class="form-label fw-bold text-dark" id="lbl_diagnostico">
-                                    <i class="fa-solid fa-stethoscope text-primary me-2"></i>Diagnóstico del laptop intervenido
+                        {{-- Analista: oculto para rol analista; selector solo para otros roles --}}
+                        @if(auth()->user()->rol === 'analista')
+                            <input type="hidden" name="nombre_analista" id="nombre_analista" value="{{ auth()->user()->nombre }}">
+                        @else
+                            <div class="mb-4 p-3 bg-light rounded-3 border">
+                                <label for="nombre_analista" class="form-label fw-semibold small text-uppercase text-muted mb-1">
+                                    Analista Responsable <span class="text-danger">*</span>
                                 </label>
-                                <textarea name="diagnostico_laptop_intervenido" id="diagnostico_laptop_intervenido" class="form-control" rows="2" placeholder="Describa el diagnóstico o detalle de la novedad...">{{ old('diagnostico_laptop_intervenido') }}</textarea>
+                                <select name="nombre_analista" id="nombre_analista" class="form-select" required>
+                                    <option value="">-- Seleccione un analista --</option>
+                                    @foreach($analistas ?? [] as $a)
+                                        <option value="{{ $a->nombre }}" {{ auth()->user()->nombre === $a->nombre ? 'selected' : '' }}>
+                                            {{ $a->nombre }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        @endif
+
+                        {{-- SECCIÓN 1: IDENTIFICACIÓN DEL EQUIPO --}}
+                        <div class="mb-4">
+                            <div class="form-section-title">
+                                <i class="fas fa-barcode me-1 text-primary"></i> Identificación del Equipo
+                            </div>
+
+                            <div class="row g-3">
+                                {{-- Placa ID o Serial --}}
+                                <div class="col-12 col-md-7">
+                                    <label for="placa_id_equipo" class="form-label fw-semibold small mb-1">
+                                        Placa ID o Serial <span class="text-danger">*</span>
+                                    </label>
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-light text-muted">
+                                            <i class="fas fa-laptop"></i>
+                                        </span>
+                                        <input type="text"
+                                               name="placa_id_equipo"
+                                               id="placa_id_equipo"
+                                               class="form-control fw-semibold text-uppercase"
+                                               placeholder="Escanea o digita Placa ID o Serial..."
+                                               autocomplete="off"
+                                               autofocus
+                                               required>
+                                        <span class="input-group-text bg-white d-none" id="spinner_placa">
+                                            <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
+                                        </span>
+                                    </div>
+                                </div>
+
+                                {{-- Número de Traslado --}}
+                                <div class="col-12 col-md-5">
+                                    <label for="numero_traslado" class="form-label fw-semibold small mb-1">
+                                        Número de Traslado <span class="text-danger">*</span>
+                                    </label>
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-light text-muted">
+                                            <i class="fas fa-truck-loading"></i>
+                                        </span>
+                                        <input type="text"
+                                               name="numero_traslado"
+                                               id="numero_traslado"
+                                               class="form-control"
+                                               placeholder="Ej: 123456"
+                                               required>
+                                    </div>
+                                </div>
+
+                                {{-- Feedback dinámico de inventario --}}
+                                <div class="col-12 mt-2">
+                                    <div id="inventario_feedback"></div>
+                                </div>
                             </div>
                         </div>
 
-                        <!-- SECCIÓN CONDICIONAL C: PENDIENTE REPUESTO (PIEZAS Y COMPONENTES) -->
-                        <div id="seccion_repuesto" class="col-12 d-none">
-                            <div class="p-3 bg-light rounded border border-info-subtle">
-                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                                    <div class="fw-bold text-dark">
-                                        <i class="fa-solid fa-microchip text-info me-2"></i>Detalle de Repuestos y Piezas Requeridas
+                        {{-- SECCIÓN 2: TIPO DE GESTIÓN --}}
+                        <div class="mb-4">
+                            <div class="form-section-title">
+                                <i class="fas fa-tasks me-1 text-primary"></i> Tipo de Gestión <span class="text-danger">*</span>
+                            </div>
+
+                            @php
+                                $gestiones = [
+                                    ['id' => 'gestion_diagnostico',   'val' => 'Diagnostico',   'label' => 'Diagnóstico',   'icon' => 'fa-stethoscope', 'style' => 'btn-outline-sky-soft'],
+                                    ['id' => 'gestion_mantenimiento', 'val' => 'Mantenimiento', 'label' => 'Mantenimiento', 'icon' => 'fa-tools',       'style' => 'btn-outline-sky-soft'],
+                                    ['id' => 'gestion_baja',          'val' => 'Baja',          'label' => 'Baja',          'icon' => 'fa-trash-alt',   'style' => 'btn-outline-danger-soft'],
+                                ];
+                            @endphp
+
+                            <div class="row g-2 segmented-group">
+                                @foreach($gestiones as $g)
+                                    <div class="col-4">
+                                        <input type="radio"
+                                               class="btn-check"
+                                               name="tipo_gestion"
+                                               id="{{ $g['id'] }}"
+                                               value="{{ $g['val'] }}"
+                                               autocomplete="off"
+                                               required>
+                                        <label class="btn {{ $g['style'] }} w-100 h-100 d-flex align-items-center justify-content-center gap-2 py-2" for="{{ $g['id'] }}">
+                                            <i class="fas {{ $g['icon'] }}"></i>
+                                            <span class="small fw-semibold">{{ $g['label'] }}</span>
+                                        </label>
                                     </div>
-                                    <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" onclick="agregarFilaPieza()">
-                                        <i class="fa-solid fa-plus me-1"></i> Agregar otra pieza
+                                @endforeach
+                            </div>
+                        </div>
+
+                        {{-- SECCIÓN 3: PRUEBAS BÁSICAS Y DIAGNÓSTICO LENOVO --}}
+                        <div class="mb-4">
+                            <div class="form-section-title">
+                                <i class="fas fa-clipboard-check me-1 text-primary"></i> Pruebas Básicas y Diagnóstico Lenovo
+                            </div>
+
+                            <div class="row g-3">
+                                @php
+                                    $pruebasPortatil = [
+                                        ['name' => 'energiza',            'label' => '¿Energiza?',            'icon' => 'fa-bolt', 'id_prefix' => 'energiza'],
+                                        ['name' => 'da_video',            'label' => '¿Da video?',            'icon' => 'fa-tv',   'id_prefix' => 'da_video'],
+                                        ['name' => 'realizo_test_lenovo', 'label' => '¿Realizó test Lenovo?', 'icon' => 'fa-vial', 'id_prefix' => 'test_lenovo'],
+                                    ];
+                                @endphp
+
+                                @foreach($pruebasPortatil as $p)
+                                    <div class="col-12 col-md-4">
+                                        <div class="p-3 border rounded-3 bg-light bg-opacity-50 h-100">
+                                            <label class="form-label fw-semibold mb-2 small text-dark">
+                                                <i class="fas {{ $p['icon'] }} text-muted me-1"></i> {{ $p['label'] }} <span class="text-danger">*</span>
+                                            </label>
+                                            <div class="btn-group w-100 segmented-group" role="group">
+                                                <input type="radio" class="btn-check" name="{{ $p['name'] }}" id="{{ $p['id_prefix'] }}_si" value="Si" autocomplete="off" required>
+                                                <label class="btn btn-outline-success-soft" for="{{ $p['id_prefix'] }}_si"><i class="fas fa-check me-1 small"></i> Sí</label>
+
+                                                <input type="radio" class="btn-check" name="{{ $p['name'] }}" id="{{ $p['id_prefix'] }}_no" value="No" autocomplete="off" required>
+                                                <label class="btn btn-outline-danger-soft" for="{{ $p['id_prefix'] }}_no"><i class="fas fa-times me-1 small"></i> No</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+
+                        {{-- SECCIÓN 4: ESTADO ACTUAL DEL EQUIPO --}}
+                        <div class="mb-4">
+                            <div class="form-section-title">
+                                <i class="fas fa-flag-checkered me-1 text-primary"></i> Estado Actual del Equipo <span class="text-danger">*</span>
+                            </div>
+
+                            @php
+                                $estadosPortatil = [
+                                    ['id' => 'est_funcional', 'val' => 'Funcional',          'label' => 'Funcional',          'icon' => 'fa-check-circle',         'col' => 'col-6 col-sm-3', 'style' => 'btn-outline-success-soft'],
+                                    ['id' => 'est_reparado',  'val' => 'Reparado',           'label' => 'Reparado',           'icon' => 'fa-wrench',               'col' => 'col-6 col-sm-3', 'style' => 'btn-outline-success-soft'],
+                                    ['id' => 'est_garantia',  'val' => 'Garantia',           'label' => 'Garantía',           'icon' => 'fa-shield-alt',           'col' => 'col-6 col-sm-3', 'style' => 'btn-outline-warning-soft'],
+                                    ['id' => 'est_pendiente', 'val' => 'Pendiente repuesto', 'label' => 'Pendiente repuesto', 'icon' => 'fa-clock',                'col' => 'col-6 col-sm-3', 'style' => 'btn-outline-warning-soft'],
+                                    ['id' => 'est_novedad',   'val' => 'Novedad',            'label' => 'Novedad',            'icon' => 'fa-exclamation-triangle', 'col' => 'col-4 col-sm-4', 'style' => 'btn-outline-warning-soft'],
+                                    ['id' => 'est_donacion',  'val' => 'Donacion',           'label' => 'Donación',           'icon' => 'fa-hand-holding-heart',   'col' => 'col-4 col-sm-4', 'style' => 'btn-outline-sky-soft'],
+                                    ['id' => 'est_baja',      'val' => 'Baja',               'label' => 'Baja',               'icon' => 'fa-trash-alt',            'col' => 'col-4 col-sm-4', 'style' => 'btn-outline-danger-soft'],
+                                ];
+                            @endphp
+
+                            <div class="row g-2 segmented-group">
+                                @foreach($estadosPortatil as $est)
+                                    <div class="{{ $est['col'] }}">
+                                        <input type="radio"
+                                               class="btn-check"
+                                               name="estado_actual_equipo"
+                                               id="{{ $est['id'] }}"
+                                               value="{{ $est['val'] }}"
+                                               onchange="evaluarEstadoEquipo(this.value)"
+                                               autocomplete="off"
+                                               required>
+                                        <label class="btn {{ $est['style'] }} w-100 h-100 d-flex align-items-center justify-content-center gap-1 py-2" for="{{ $est['id'] }}">
+                                            <i class="fas {{ $est['icon'] }} small"></i>
+                                            <span class="small">{{ $est['label'] }}</span>
+                                        </label>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+
+                        {{-- SECCIONES CONDICIONALES SEGÚN ESTADO --}}
+
+                        {{-- A. Garantía (#seccion_garantia) --}}
+                        <div id="seccion_garantia" class="d-none mb-4 p-3 rounded-3 border border-warning bg-warning bg-opacity-10">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="fw-bold small text-dark"><i class="fas fa-shield-alt text-warning me-1"></i> Gestión de Garantía Lenovo</span>
+                                <span class="badge bg-warning text-dark">Garantía: Aplica (Automático)</span>
+                            </div>
+                            <input type="hidden" name="garantia" id="garantia" value="Aplica" disabled>
+
+                            <div class="row g-3">
+                                <div class="col-12 col-md-5">
+                                    <label for="numero_ticket" class="form-label fw-semibold small mb-1">
+                                        Número de Ticket Lenovo <span class="text-danger">*</span>
+                                    </label>
+                                    <input type="text" name="numero_ticket" id="numero_ticket" class="form-control bg-white" placeholder="Ej: 2019485721" disabled>
+                                </div>
+                                <div class="col-12 col-md-7">
+                                    <label for="porque_solicita_garantia" class="form-label fw-semibold small mb-1">
+                                        Motivo / Falla reportada <span class="text-muted fw-normal">(Opcional)</span>
+                                    </label>
+                                    <textarea name="porque_solicita_garantia" id="porque_solicita_garantia" rows="1" class="form-control bg-white" placeholder="Ej: No da video por puerto HDMI ni pantalla..." disabled></textarea>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- B. Diagnóstico / Observación (#seccion_diagnostico) --}}
+                        <div id="seccion_diagnostico" class="d-none mb-4 p-3 rounded-3 border bg-light bg-opacity-75">
+                            <label for="diagnostico_laptop_intervenido" id="lbl_diagnostico_laptop" class="form-label fw-semibold small mb-1">
+                                Observaciones / Diagnóstico Técnico <span class="text-muted fw-normal">(Opcional)</span>
+                            </label>
+                            <textarea name="diagnostico_laptop_intervenido" id="diagnostico_laptop_intervenido" rows="2" class="form-control bg-white" placeholder="Describe hallazgos, pruebas realizadas o estado general..." disabled></textarea>
+                        </div>
+
+                        {{-- C. Pendiente Repuesto (#seccion_repuesto) --}}
+                        <div id="seccion_repuesto" class="d-none mb-4 p-3 rounded-3 border border-warning bg-warning bg-opacity-10">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="fw-bold small text-dark"><i class="fas fa-microchip text-warning me-1"></i> Solicitud de Piezas / FRU</span>
+                                <button type="button" onclick="agregarFilaPieza()" class="btn btn-sm btn-outline-primary bg-white fw-semibold">
+                                    <i class="fas fa-plus me-1"></i> Agregar pieza
+                                </button>
+                            </div>
+
+                            <div id="contenedor_piezas" class="mb-3">
+                                <div class="row g-2 fila-pieza mb-2">
+                                    <div class="col-6">
+                                        <input type="text" name="indique_pieza[]" class="form-control form-control-sm bg-white" placeholder="Pieza (Ej: Teclado, Batería)" disabled>
+                                    </div>
+                                    <div class="col-4">
+                                        <input type="text" name="indique_fru[]" class="form-control form-control-sm bg-white" placeholder="FRU / Part Number" disabled>
+                                    </div>
+                                    <div class="col-2 d-grid">
+                                        <button type="button" onclick="eliminarFilaPieza(this)" class="btn btn-sm btn-outline-danger bg-white btn-eliminar-pieza" disabled>
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="row g-2">
+                                <div class="col-12 col-md-5">
+                                    <label for="pieza_intervenida" class="form-label fw-semibold small mb-1">Resumen pieza intervenida</label>
+                                    <input type="text" name="pieza_intervenida" id="pieza_intervenida" class="form-control form-control-sm bg-white" placeholder="Opcional" disabled>
+                                </div>
+                                <div class="col-12 col-md-7">
+                                    <label class="form-label fw-semibold small mb-1">Origen de la pieza</label>
+                                    <div class="btn-group w-100 segmented-group" role="group">
+                                        <input type="radio" class="btn-check" name="origen_pieza" id="orig_nuevo" value="Nuevo" disabled>
+                                        <label class="btn btn-outline-success-soft py-1 small" for="orig_nuevo">Nuevo</label>
+
+                                        <input type="radio" class="btn-check" name="origen_pieza" id="orig_reac" value="Reacondicionado" disabled>
+                                        <label class="btn btn-outline-warning-soft py-1 small" for="orig_reac">Reacond.</label>
+
+                                        <input type="radio" class="btn-check" name="origen_pieza" id="orig_lenovo" value="Garantía Lenovo" disabled>
+                                        <label class="btn btn-outline-sky-soft py-1 small" for="orig_lenovo">Lenovo</label>
+
+                                        <input type="radio" class="btn-check" name="origen_pieza" id="orig_desarme" value="Desarme" disabled>
+                                        <label class="btn btn-outline-sky-soft py-1 small" for="orig_desarme">Desarme</label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- D. Reparado (#seccion_reparado) --}}
+                        <div id="seccion_reparado" class="d-none mb-4 p-3 rounded-3 border border-success bg-success bg-opacity-10">
+                            <div class="row g-3 align-items-center">
+                                <div class="col-12 col-md-5">
+                                    <label class="form-label fw-semibold small mb-1">
+                                        Reparado por <span class="text-danger">*</span>
+                                    </label>
+                                    <div class="btn-group w-100 segmented-group" role="group">
+                                        <input type="radio" class="btn-check" name="reparado_por" id="rep_analista" value="Analista" disabled>
+                                        <label class="btn btn-outline-sky-soft" for="rep_analista"><i class="fas fa-user-cog me-1"></i> Analista</label>
+
+                                        <input type="radio" class="btn-check" name="reparado_por" id="rep_lenovo" value="Lenovo" disabled>
+                                        <label class="btn btn-outline-sky-soft" for="rep_lenovo"><i class="fas fa-laptop me-1"></i> Lenovo</label>
+                                    </div>
+                                </div>
+                                <div class="col-12 col-md-7">
+                                    <label for="comentario_reparado" class="form-label fw-semibold small mb-1">
+                                        Detalle de la reparación <span class="text-muted fw-normal">(Opcional)</span>
+                                    </label>
+                                    <textarea name="comentario_reparado" id="comentario_reparado" rows="1" class="form-control bg-white" placeholder="Ej: Cambio de flex de pantalla y ajuste de bisagras..." disabled></textarea>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- E. Baja (#seccion_baja) --}}
+                        <div id="seccion_baja" class="d-none mb-4 p-3 rounded-3 border border-danger bg-danger bg-opacity-10">
+                            <div class="row g-3">
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label fw-semibold small mb-1">
+                                        Motivo de Baja <span class="text-danger">*</span>
+                                    </label>
+                                    <div class="btn-group w-100 segmented-group" role="group">
+                                        <input type="radio" class="btn-check" name="motivo_baja" id="baja_obsoleto" value="Obsoleto" onchange="evaluarMotivoBaja(this.value)" disabled>
+                                        <label class="btn btn-outline-danger-soft" for="baja_obsoleto">Obsoleto</label>
+
+                                        <input type="radio" class="btn-check" name="motivo_baja" id="baja_total" value="Baja total" onchange="evaluarMotivoBaja(this.value)" disabled>
+                                        <label class="btn btn-outline-danger-soft" for="baja_total">Baja total</label>
+                                    </div>
+                                </div>
+                                <div class="col-12 col-md-6">
+                                    <label for="serial_disco" class="form-label fw-semibold small mb-1">
+                                        Serial del Disco Extraído <span class="text-muted fw-normal">(Opcional)</span>
+                                    </label>
+                                    <input type="text" name="serial_disco" id="serial_disco" class="form-control bg-white text-uppercase" placeholder="Ej: S4ENNX0M123456" disabled>
+                                </div>
+                                <div id="bloque_comentario_baja" class="col-12 d-none">
+                                    <label for="comentario_baja" class="form-label fw-semibold small mb-1">
+                                        Justificación de Baja Total <span class="text-danger">*</span>
+                                    </label>
+                                    <textarea name="comentario_baja" id="comentario_baja" rows="2" class="form-control bg-white" placeholder="Describe el daño físico o falla crítica que amerita baja total..." disabled></textarea>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- SECCIÓN 5: EVIDENCIA FOTOGRÁFICA SUTIL --}}
+                        <div class="mb-4">
+                            <div class="form-section-title d-flex justify-content-between align-items-center">
+                                <span><i class="fas fa-camera me-1 text-primary"></i> Evidencia Fotográfica</span>
+                                <span class="badge bg-light text-secondary fw-normal">Opcional</span>
+                            </div>
+
+                            <div class="upload-dropzone-subtle p-3 text-center">
+                                <input type="file"
+                                       name="foto_equipo"
+                                       id="foto_equipo"
+                                       class="d-none"
+                                       accept="image/*"
+                                       capture="environment"
+                                       onchange="manejarSeleccionFotoPortatil(this)">
+
+                                <label for="foto_equipo" class="d-flex flex-column align-items-center justify-content-center py-2 mb-0 w-100" style="cursor: pointer;">
+                                    <span class="text-secondary fw-medium small d-flex align-items-center gap-2">
+                                        <i class="fas fa-paperclip text-muted"></i>
+                                        <span>Adjuntar evidencia</span>
+                                    </span>
+                                    <span id="upload-label" class="text-muted mt-1" style="font-size: 0.75rem;">
+                                        Toca para capturar o subir foto
+                                    </span>
+                                </label>
+
+                                <div id="preview-container" class="d-none mt-2 pt-2 border-top position-relative d-inline-block">
+                                    <img id="preview" src="#" alt="Vista previa" class="img-thumbnail rounded-3 shadow-sm" style="max-height: 160px; object-fit: cover;">
+                                    <button type="button"
+                                            onclick="limpiarPrevisualizacion()"
+                                            class="btn btn-danger btn-sm rounded-circle position-absolute top-0 end-0 translate-middle shadow-sm"
+                                            style="width: 26px; height: 26px; line-height: 1; padding: 0;"
+                                            title="Quitar fotografía">
+                                        &times;
                                     </button>
                                 </div>
-                                <div class="text-muted small mb-3">Puedes agregar múltiples repuestos con sus respectivos códigos FRU.</div>
-
-                                <div id="contenedor_piezas" class="d-flex flex-column gap-2">
-                                    <div class="row g-2 align-items-center fila-pieza">
-                                        <div class="col-md-6">
-                                            <div class="input-group">
-                                                <span class="input-group-text bg-white text-muted"><i class="fa-solid fa-puzzle-piece"></i></span>
-                                                <input type="text" name="indique_pieza[]" class="form-control" placeholder="Ej: Pantalla / Teclado / Batería">
-                                            </div>
-                                        </div>
-                                        <div class="col-md-5">
-                                            <div class="input-group">
-                                                <span class="input-group-text bg-white text-muted"><i class="fa-solid fa-barcode"></i></span>
-                                                <input type="text" name="indique_fru[]" class="form-control" placeholder="Ej: 5B20V12345">
-                                            </div>
-                                        </div>
-                                        <div class="col-md-1 text-end text-md-center">
-                                            <button type="button" class="btn btn-outline-danger btn-sm w-100 btn-eliminar-pieza" onclick="eliminarFilaPieza(this)" title="Eliminar fila" disabled>
-                                                <i class="fa-solid fa-trash"></i>
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="row g-3 mt-2 pt-2 border-top">
-                                    <div class="col-md-6">
-                                        <label class="form-label fw-bold">Pieza Principal Intervenida</label>
-                                        <input type="text" name="pieza_intervenida" id="pieza_intervenida" class="form-control" value="{{ old('pieza_intervenida') }}" placeholder="Ej: Board, Pantalla, Teclado">
-                                    </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label fw-bold">Origen de la pieza</label>
-                                        <select name="origen_pieza" id="origen_pieza" class="form-select">
-                                            <option value="" disabled {{ old('origen_pieza') === null ? 'selected' : '' }}>-- Seleccione una opción --</option>
-                                            <option value="Nuevo" {{ old('origen_pieza') == 'Nuevo' ? 'selected' : '' }}>Nuevo</option>
-                                            <option value="Reacondicionado" {{ old('origen_pieza') == 'Reacondicionado' ? 'selected' : '' }}>Reacondicionado</option>
-                                            <option value="Garantía Lenovo" {{ old('origen_pieza') == 'Garantía Lenovo' ? 'selected' : '' }}>Garantía Lenovo</option>
-                                            <option value="Desarme" {{ old('origen_pieza') == 'Desarme' ? 'selected' : '' }}>Desarme / Donante</option>
-                                        </select>
-                                    </div>
-                                </div>
                             </div>
                         </div>
 
-                        <!-- SECCIÓN CONDICIONAL D: BAJA -->
-                        <div id="seccion_baja" class="col-12 d-none">
-                            <div class="p-3 bg-light rounded border border-danger-subtle">
-                                <div class="fw-bold text-danger mb-2">
-                                    <i class="fa-solid fa-trash-can me-2"></i>Información de Baja del Portátil
-                                </div>
-                                <div class="row g-3">
-                                    <div class="col-md-6">
-                                        <label class="form-label fw-bold">Motivo de baja *</label>
-                                        <select name="motivo_baja" id="motivo_baja" class="form-select" onchange="evaluarMotivoBaja(this.value)">
-                                            <option value="" disabled {{ old('motivo_baja') === null ? 'selected' : '' }}>-- Seleccione una opción --</option>
-                                            <option value="Obsoleto" {{ old('motivo_baja') == 'Obsoleto' ? 'selected' : '' }}>Obsoleto</option>
-                                            <option value="Baja total" {{ old('motivo_baja') == 'Baja total' ? 'selected' : '' }}>Baja total</option>
-                                        </select>
-                                    </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label fw-bold">Serial del disco</label>
-                                        <div class="input-group">
-                                            <span class="input-group-text bg-white text-muted"><i class="fa-solid fa-hard-drive"></i></span>
-                                            <input type="text" name="serial_disco" id="serial_disco" class="form-control" value="{{ old('serial_disco') }}" placeholder="Ej: S3Z1NX0T123456">
-                                        </div>
-                                    </div>
-                                    <div class="col-12 d-none" id="bloque_comentario_baja">
-                                        <label class="form-label fw-bold text-dark">
-                                            <i class="fa-solid fa-comment-dots text-danger me-2"></i>Comentario u Observaciones de la Baja Total *
-                                        </label>
-                                        <textarea name="comentario_baja" id="comentario_baja" class="form-control" rows="2" placeholder="Detalle los motivos, daños irreparables u observaciones de la baja total...">{{ old('comentario_baja') }}</textarea>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- SECCIÓN CONDICIONAL E: REPARADO -->
-                        <div id="seccion_reparado" class="col-12 d-none">
-                            <div class="p-3 bg-light rounded border border-success-subtle">
-                                <div class="fw-bold text-success mb-2">
-                                    <i class="fa-solid fa-screwdriver-wrench me-2"></i>Información de Reparación del Equipo
-                                </div>
-                                <div class="row g-3">
-                                    <div class="col-md-6">
-                                        <label class="form-label fw-bold">¿Quién realizó la reparación? *</label>
-                                        <select name="reparado_por" id="reparado_por" class="form-select">
-                                            <option value="" disabled {{ old('reparado_por') === null ? 'selected' : '' }}>-- Seleccione una opción --</option>
-                                            <option value="Analista" {{ old('reparado_por') == 'Analista' ? 'selected' : '' }}>Analista</option>
-                                            <option value="Lenovo" {{ old('reparado_por') == 'Lenovo' ? 'selected' : '' }}>Lenovo</option>
-                                        </select>
-                                    </div>
-                                    <div class="col-12">
-                                        <label class="form-label fw-bold">Comentario u Observaciones de la reparación</label>
-                                        <textarea name="comentario_reparado" id="comentario_reparado" class="form-control" rows="2" placeholder="Detalle los trabajos realizados o comentarios de la reparación...">{{ old('comentario_reparado') }}</textarea>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-
-                        <!-- Evidencia Fotográfica Opcional Directa -->
-                        <x-captura-evidencia name="foto_equipo" label="Evidencia Fotográfica" on-change="manejarSeleccionFotoPortatil" :required="false" />
-
-                        <div class="col-12 mt-4">
-                            <button type="button" class="btn btn-primary w-100 py-2 fs-6 fw-bold" id="btnGuardar" onclick="enviarFormulario()">
-                                <i class="fa-solid fa-floppy-disk me-1"></i> Guardar Registro de Portátil
+                        {{-- BOTÓN PRINCIPAL DE GUARDADO --}}
+                        <div class="d-grid pt-2">
+                            <button type="button" id="btnGuardar" onclick="enviarFormulario()" class="btn btn-primary fw-bold py-2 shadow-sm">
+                                <i class="fas fa-save me-2"></i> Guardar Registro de Portátil
                             </button>
                         </div>
-                    </div>
-                </form>
-
+                    </form>
+                </div>
             </div>
+
         </div>
     </div>
 </div>
 
+{{-- Modal de feedback con el slot de botones original para #btnIrEvidencia --}}
 <x-modal-emergente id="modalEmergente">
-    <!-- Botones para estado de éxito -->
-    <div id="modalBotonesExito" class="d-grid gap-2">
-        <button type="button" class="btn btn-primary fw-bold py-2 shadow-sm" data-bs-dismiss="modal">
-            <i class="fa-solid fa-plus me-1"></i> Registrar Otra Laptop
-        </button>
-        <a id="btnIrEvidencia" href="{{ route('portatiles.evidencia') }}" class="btn btn-outline-secondary py-2 small">
-            <i class="fa-solid fa-camera me-1"></i> Subir Evidencia en Módulo Separado (Opcional)
+    <div id="modalBotonesExito" class="d-none d-grid gap-2">
+        <a id="btnIrEvidencia" href="{{ route('portatiles.evidencia') }}" class="btn btn-outline-primary fw-semibold">
+            <i class="fas fa-camera me-1"></i> Gestionar Evidencia
         </a>
+        <button type="button" class="btn btn-primary fw-semibold" data-bs-dismiss="modal">
+            Continuar con siguiente portátil
+        </button>
     </div>
-
-    <!-- Botones para estado de error -->
-    <div id="modalBotonesError" class="d-none">
-        <button type="button" class="btn btn-danger w-100 py-2 fw-semibold shadow-sm" data-bs-dismiss="modal">
-            <i class="fa-solid fa-xmark me-1"></i> Cerrar
+    <div id="modalBotonesError" class="d-none d-grid">
+        <button type="button" class="btn btn-secondary fw-semibold" data-bs-dismiss="modal">
+            Cerrar y corregir
         </button>
     </div>
 </x-modal-emergente>
@@ -289,13 +414,12 @@
 @section('scripts')
 <script>
     window.AppUrls = {
-        buscarEquipo: '{{ route("inventario.buscar") }}',
-        guardarPortatiles: '{{ route("portatiles.store") }}',
-        evidenciaPortatiles: '{{ route("portatiles.evidencia") }}',
-        ultimoRegistro: '{{ route("portatiles.ultimo_registro") }}',
-        refreshCsrf: '{{ route("csrf.refresh") }}'
+        buscarEquipo: "{{ route('inventario.buscar') }}",
+        guardarPortatiles: "{{ route('portatiles.store') }}",
+        evidenciaPortatiles: "{{ route('portatiles.evidencia') }}",
+        refreshCsrf: "{{ route('csrf.refresh') }}"
     };
 </script>
-<script src="{{ asset('assets/js/csrf_helper.js') }}?v={{ time() }}"></script>
-<script src="{{ asset('assets/js/portatiles_formulario.js') }}?v={{ time() }}"></script>
+<script src="{{ asset('assets/js/csrf_helper.js') }}"></script>
+<script src="{{ asset('assets/js/portatiles_formulario.js') }}"></script>
 @endsection

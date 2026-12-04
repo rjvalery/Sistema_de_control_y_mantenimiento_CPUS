@@ -373,6 +373,7 @@ function actualizarEstadoEvidencia() {
     const secFoto     = document.getElementById('seccion_evidencia_foto');
     const fotoPrincipal = document.getElementById('foto_equipo');
     const fotoAsterisco = document.getElementById('foto_asterisco');
+    const badgeEvidencia = document.getElementById('badge_evidencia_estado');
     const uploadLabel   = document.getElementById('upload-label');
 
     const esGarantia = estadoAct === 'Garantia';
@@ -393,6 +394,10 @@ function actualizarEstadoEvidencia() {
             fotoAsterisco.className = 'badge bg-secondary-subtle text-secondary fw-normal ms-1';
             fotoAsterisco.textContent = '(Opcional)';
         }
+        if (badgeEvidencia) {
+            badgeEvidencia.className = 'badge bg-secondary-subtle text-secondary fw-normal';
+            badgeEvidencia.textContent = 'Opcional';
+        }
         if (uploadLabel && !fotoOptimBlob) {
             uploadLabel.textContent = 'Para equipos en baja la fotografía es opcional.';
         }
@@ -402,8 +407,12 @@ function actualizarEstadoEvidencia() {
             fotoAsterisco.className = 'text-danger';
             fotoAsterisco.textContent = '*';
         }
+        if (badgeEvidencia) {
+            badgeEvidencia.className = 'badge bg-light text-secondary fw-normal';
+            badgeEvidencia.textContent = 'Obligatoria';
+        }
         if (uploadLabel && !fotoOptimBlob) {
-            uploadLabel.textContent = 'Toma la foto directamente con la cámara o selecciónala de la galería.';
+            uploadLabel.textContent = 'Toca para capturar o subir foto';
         }
     }
 }
@@ -467,7 +476,7 @@ function manejarSeleccionFoto(input) {
 
     limpiarErrorEvidencia();
 
-    if (principal) {
+    if (principal && input !== principal) {
         principal.required = false;
         try {
             if (window.DataTransfer) {
@@ -479,7 +488,9 @@ function manejarSeleccionFoto(input) {
     }
 
     optimizarImagen(file);
-    input.value = '';
+    if (input !== principal) {
+        input.value = '';
+    }
 }
 
 function optimizarConElementoImage(file, maxDim) {
@@ -628,15 +639,19 @@ function reiniciarFormularioOperativo(limpiarTodo = false) {
     if (!form) return;
 
     const analistaEl = document.getElementById('nombre_analista');
-    const analistaPrevio = (!limpiarTodo && analistaEl && analistaEl.tagName === 'SELECT') ? analistaEl.value : null;
+    const analistaPrevio = analistaEl ? analistaEl.value : '';
 
     const inputTraslado = document.getElementById('num_traslado');
     const trasladoPrevio = (!limpiarTodo && inputTraslado) ? inputTraslado.value.trim() : '';
 
     form.reset();
 
-    if (analistaPrevio && analistaEl && analistaEl.tagName === 'SELECT') {
-        analistaEl.value = analistaPrevio;
+    if (analistaEl) {
+        if (analistaEl.tagName === 'INPUT' && analistaEl.type === 'hidden') {
+            analistaEl.value = analistaPrevio;
+        } else if (analistaEl.tagName === 'SELECT' && !limpiarTodo) {
+            analistaEl.value = analistaPrevio;
+        }
     }
 
     if (inputTraslado) {
@@ -682,17 +697,21 @@ function validarFormularioCliente() {
     if (!traslado || !traslado.value.trim()) agregar('num_traslado', 'Debes ingresar el número de traslado.');
     if (!placa || placa.value.trim().length < 2) agregar('placa_id', 'Ingresa la Placa ID o Serial del equipo (mínimo 2 caracteres).');
 
-    const tipoGestion = obtenerValorRadio('tipo_gestion');
-    const energiza    = obtenerValorRadio('energiza');
-    const daVideo     = obtenerValorRadio('da_video');
-    const estadoAct   = obtenerValorRadio('estado_actual');
-    const destino     = obtenerValorRadio('ubicacion_destino');
+    const tipoGestion    = obtenerValorRadio('tipo_gestion');
+    const energiza       = obtenerValorRadio('energiza');
+    const daVideo        = obtenerValorRadio('da_video');
+    const estadoLimpieza = obtenerValorRadio('estado_limpieza');
+    const requierePasta  = obtenerValorRadio('requiere_pasta_termica');
+    const estadoAct      = obtenerValorRadio('estado_actual');
+    const destino        = obtenerValorRadio('ubicacion_destino');
 
-    if (!tipoGestion) agregar('tipo_gestion', 'Selecciona el tipo de gestión.');
-    if (!energiza)    agregar('energiza', 'Indica si el equipo energiza.');
-    if (!daVideo)     agregar('da_video', 'Indica si el equipo da video.');
-    if (!estadoAct)   agregar('estado_actual', 'Selecciona el estado actual del equipo.');
-    if (!destino)     agregar('ubicacion_destino', 'Selecciona la ubicación destino.');
+    if (!tipoGestion)    agregar('tipo_gestion', 'Selecciona el tipo de gestión.');
+    if (!energiza)       agregar('energiza', 'Indica si el equipo energiza.');
+    if (!daVideo)        agregar('da_video', 'Indica si el equipo da video.');
+    if (!estadoLimpieza) agregar('estado_limpieza', 'Indica el estado de limpieza interna (Limpia o Sucia).');
+    if (!requierePasta)  agregar('requiere_pasta_termica', 'Indica si requiere cambio de pasta térmica.');
+    if (!estadoAct)      agregar('estado_actual', 'Selecciona el estado actual del equipo.');
+    if (!destino)        agregar('ubicacion_destino', 'Selecciona la ubicación destino.');
 
     if (tipoGestion === 'Intervencion') {
         serializarIntervencion();

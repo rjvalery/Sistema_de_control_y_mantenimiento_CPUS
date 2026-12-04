@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\EstadoActivo;
 use App\Models\InventarioGeneral;
 use App\Models\Equipo;
 use App\Models\SopladoRegistro;
@@ -145,6 +146,25 @@ class CargueMasivoController extends Controller
         $detallesErrores  = [];
         $batchData        = [];
 
+        // Mapa liviano de estados existentes en inventario_general para respetar estados terminales o en curso
+        $estadosExistentes = [];
+        $existentesRows = DB::table('inventario_general')
+            ->select(['placa_id', 'serial', 'estado', 'num_traslado', 'intervenido'])
+            ->orderBy('id', 'asc')
+            ->cursor();
+        foreach ($existentesRows as $ex) {
+            foreach ([$ex->placa_id, $ex->serial] as $k) {
+                $kNorm = strtoupper(trim((string) ($k ?? '')));
+                if ($kNorm !== '' && $kNorm !== 'SIN-PLACA' && $kNorm !== 'SIN-SERIAL') {
+                    $estadosExistentes[$kNorm] = [
+                        'estado'       => EstadoActivo::normalizar($ex->estado),
+                        'num_traslado' => trim((string) ($ex->num_traslado ?? '')),
+                        'intervenido'  => (int) ($ex->intervenido ?? 0),
+                    ];
+                }
+            }
+        }
+
         $iteradorFilas = function() use ($ext, $handleCsv, $delimitador, &$filasExcel) {
             if ($ext === 'csv' || $ext === 'txt') {
                 if ($handleCsv) {
@@ -198,7 +218,39 @@ class CargueMasivoController extends Controller
             $tipoDerivado = !empty($descripcion) ? $descripcion : 'General';
             $modeloDerivado = !empty($refPrincipal) ? $refPrincipal : (!empty($descripcion) ? $descripcion : 'Sin especificar');
             $ubicacionDerivada = trim(($zonaOrigen ?? '') . ($ubicacionOrigen ? ' - ' . $ubicacionOrigen : ''), ' -');
-            $estadoDerivado = !empty($verificado) ? $verificado : 'Cargado';
+
+            // Normalizar estado según Máquina de Estados (por defecto: Pendiente Gestion)
+            $estadoNormalizado = !empty($verificado)
+                ? EstadoActivo::normalizar($verificado)
+                : EstadoActivo::PENDIENTE_GESTION;
+            $intervenidoInicial = 0;
+
+            // Respetar estado terminal o en curso si el equipo ya existía en inventario_general
+            $keyPlaca = strtoupper(trim($placaDerivada));
+            $keySerial = strtoupper(trim($serialDerivado));
+            $previo = $estadosExistentes[$keyPlaca] ?? $estadosExistentes[$keySerial] ?? null;
+
+            if ($previo !== null) {
+                $estadoPrevio = $previo['estado'];
+                $esNuevoTraslado = ($previo['num_traslado'] !== '' && strcasecmp($previo['num_traslado'], trim($trasladoFinal)) !== 0);
+
+                if ($estadoPrevio === EstadoActivo::BAJA) {
+                    $estadoNormalizado = EstadoActivo::BAJA;
+                    $intervenidoInicial = $previo['intervenido'];
+                } elseif (
+                    !$esNuevoTraslado
+                    && in_array($estadoPrevio, [
+                        EstadoActivo::GARANTIA,
+                        EstadoActivo::PENDIENTE_SOPLADO,
+                        EstadoActivo::PENDIENTE_REPUESTO,
+                    ], true)
+                ) {
+                    $estadoNormalizado = $estadoPrevio;
+                    $intervenidoInicial = $previo['intervenido'];
+                }
+            }
+
+            $estadoDerivado = $estadoNormalizado->value;
 
             $batchData[] = [
                 'identificador_1'   => $id1 !== null && $id1 !== '' ? mb_substr($id1, 0, 100, 'UTF-8') : null,
@@ -220,7 +272,7 @@ class CargueMasivoController extends Controller
                 'archivo_origen'    => mb_substr($nombreArchivo, 0, 255, 'UTF-8'),
                 'usuario_cargue'    => mb_substr($usuarioCargue, 0, 120, 'UTF-8'),
                 'created_at'        => $ahora,
-                'intervenido'       => 0,
+                'intervenido'       => $intervenidoInicial,
             ];
 
             if (count($batchData) >= 500) {

@@ -77,9 +77,15 @@ class DashboardController extends Controller
             'limite'               => $data['limite'],
             'totalAnalistas'       => $data['totalAnalistas'],
             'analistasActivosHoy'  => $data['analistasActivosHoy'],
-            'deltaSemanal'         => $data['deltaSemanal'],
-            'totalBaja'            => $data['totalBaja'],
-            'lineas'               => $data['lineas'],
+            'deltaSemanal'            => $data['deltaSemanal'],
+            'totalBaja'               => $data['totalBaja'],
+            'totalPendientesGestion'  => $data['totalPendientesGestion'] ?? 0,
+            'totalPendientesSoplado'  => $data['totalPendientesSoplado'] ?? 0,
+            'totalPendientesRepuesto' => $data['totalPendientesRepuesto'] ?? 0,
+            'estadosInventario'       => $data['estadosInventario'] ?? [],
+            'totalEstadosInventario'  => $data['totalEstadosInventario'] ?? 0,
+            'produccionPorAnalista'   => $data['produccionPorAnalista'] ?? [],
+            'lineas'                  => $data['lineas'],
         ];
     }
 
