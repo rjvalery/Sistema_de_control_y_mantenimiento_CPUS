@@ -189,7 +189,7 @@ class DashboardController extends Controller
         $colFechaSoplado = Schema::hasColumn('soplado_registros', 'fecha_registro')
             ? 'COALESCE(fecha_registro, created_at)'
             : 'created_at';
-        $colFechaPort = Schema::hasColumn('garantias_portatiles', 'fecha_creacion')
+        $colFechaPort = Schema::hasColumn('portatiles_registros', 'fecha_creacion')
             ? 'COALESCE(created_at, fecha_creacion)'
             : 'created_at';
 
@@ -208,7 +208,7 @@ class DashboardController extends Controller
             // Mapa liviano de inventario (marca/modelo/traslado) precargado una sola vez sin conflictos de collation
             $invMapGlobal = $this->construirMapaInventarioLiviano();
 
-            // 1. MÓDULO DIAGNÓSTICO CPU (equipos)
+            // 1. MÓDULO DIAGNÓSTICO CPU (cpus_registros)
             if ($incluirCpu) {
                 $qCpu = Equipo::query();
                 if ($filtroAnalistaNombre) {
@@ -360,7 +360,7 @@ class DashboardController extends Controller
                 });
             }
 
-            // 3. MÓDULO DIAGNÓSTICO PORTÁTILES (garantias_portatiles)
+            // 3. MÓDULO DIAGNÓSTICO PORTÁTILES (portatiles_registros)
             if ($incluirPortatiles) {
                 $qPort = GarantiaPortatil::query();
                 if ($filtroAnalistaNombre) {

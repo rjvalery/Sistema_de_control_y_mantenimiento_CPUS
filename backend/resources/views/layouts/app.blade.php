@@ -25,19 +25,25 @@
             display: flex;
             min-height: 100vh;
         }
-        .sidebar-vertical {
+        .sidebar-vertical,
+        .sidebar-vertical.offcanvas-lg {
+            --bs-offcanvas-bg: #0f172a;
+            --bs-offcanvas-color: #f8fafc;
             width: 255px;
-            background-color: #0f172a;
-            color: #e2e8f0;
+            background-color: #0f172a !important;
+            color: #f8fafc !important;
             flex-shrink: 0;
             transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1);
         }
         @media (min-width: 992px) {
-            .sidebar-vertical {
+            .sidebar-vertical,
+            .sidebar-vertical.offcanvas-lg {
                 position: sticky;
                 top: 0;
                 height: 100vh;
                 width: 68px;
+                background-color: #0f172a !important;
+                color: #f8fafc !important;
                 overflow-x: hidden;
                 overflow-y: auto;
                 z-index: 1030;
@@ -52,18 +58,39 @@
             .sidebar-vertical .sidebar-chevron {
                 opacity: 0;
                 width: 0;
+                max-width: 0;
                 overflow: hidden;
                 white-space: nowrap;
                 transition: opacity 0.18s ease;
             }
             .sidebar-vertical:hover .sidebar-text,
             .sidebar-vertical:focus-within .sidebar-text,
+            .sidebar-vertical.show .sidebar-text,
+            .sidebar-vertical.offcanvas-show .sidebar-text {
+                opacity: 1 !important;
+                width: auto !important;
+                max-width: none !important;
+                overflow: visible !important;
+                color: #f8fafc !important;
+            }
             .sidebar-vertical:hover .sidebar-section-label,
             .sidebar-vertical:focus-within .sidebar-section-label,
+            .sidebar-vertical.show .sidebar-section-label,
+            .sidebar-vertical.offcanvas-show .sidebar-section-label {
+                opacity: 1 !important;
+                width: auto !important;
+                max-width: none !important;
+                overflow: visible !important;
+                color: #94a3b8 !important;
+            }
             .sidebar-vertical:hover .sidebar-chevron,
-            .sidebar-vertical:focus-within .sidebar-chevron {
-                opacity: 1;
-                width: auto;
+            .sidebar-vertical:focus-within .sidebar-chevron,
+            .sidebar-vertical.show .sidebar-chevron,
+            .sidebar-vertical.offcanvas-show .sidebar-chevron {
+                opacity: 1 !important;
+                width: auto !important;
+                max-width: none !important;
+                overflow: visible !important;
             }
             .sidebar-vertical:not(:hover):not(:focus-within) .sidebar-submenu {
                 display: none !important;
@@ -74,16 +101,42 @@
                 padding-right: 0;
             }
         }
+        @media (max-width: 991.98px) {
+            .sidebar-vertical .sidebar-text {
+                opacity: 1 !important;
+                width: auto !important;
+                max-width: none !important;
+                overflow: visible !important;
+                color: #f8fafc !important;
+            }
+            .sidebar-vertical .sidebar-section-label {
+                opacity: 1 !important;
+                width: auto !important;
+                max-width: none !important;
+                overflow: visible !important;
+                color: #94a3b8 !important;
+            }
+            .sidebar-vertical .sidebar-chevron {
+                opacity: 1 !important;
+                width: auto !important;
+                max-width: none !important;
+                overflow: visible !important;
+            }
+        }
         .sidebar-section-label {
             font-size: 0.68rem;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.08em;
-            color: #64748b;
+            color: #94a3b8 !important;
             padding: 0.75rem 0.75rem 0.35rem;
         }
+        .sidebar-nav {
+            --bs-nav-link-color: #f1f5f9;
+            --bs-nav-link-hover-color: #ffffff;
+        }
         .sidebar-nav .nav-link {
-            color: #cbd5e1;
+            color: #f1f5f9 !important;
             font-size: 0.875rem;
             font-weight: 500;
             padding: 0.6rem 0.75rem;
@@ -95,12 +148,12 @@
             transition: all 0.16s ease;
         }
         .sidebar-nav .nav-link:hover {
-            color: #ffffff;
-            background-color: rgba(255, 255, 255, 0.08);
+            color: #ffffff !important;
+            background-color: rgba(255, 255, 255, 0.12) !important;
         }
         .sidebar-nav .nav-link.active {
             color: #ffffff !important;
-            background-color: #2563eb;
+            background-color: #2563eb !important;
             font-weight: 600;
             box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
         }
@@ -108,10 +161,15 @@
             color: #ffffff !important;
         }
         .sidebar-submenu .nav-link {
+            color: #e2e8f0 !important;
             padding-left: 2.35rem;
             font-size: 0.82rem;
             padding-top: 0.45rem;
             padding-bottom: 0.45rem;
+        }
+        .sidebar-submenu .nav-link:hover {
+            color: #ffffff !important;
+            background-color: rgba(255, 255, 255, 0.12) !important;
         }
         .main-workspace {
             flex-grow: 1;
@@ -249,9 +307,9 @@
                 <ul class="nav flex-column gap-1">
                     @can('cpus.registrar')
                     <li class="nav-item">
-                        <a class="nav-link {{ request()->routeIs('equipos.*') ? 'active' : '' }}" href="{{ route('equipos.create') }}" title="Diagnóstico CPU">
+                        <a class="nav-link {{ request()->routeIs('equipos.*') ? 'active' : '' }}" href="{{ route('equipos.create') }}" title="CPU">
                             <i class="fas fa-desktop fa-fw text-info flex-shrink-0"></i>
-                            <span class="sidebar-text">Diagnóstico CPU</span>
+                            <span class="sidebar-text">CPU</span>
                         </a>
                     </li>
                     @endcan
@@ -268,10 +326,10 @@
                     @can('portatiles.registrar')
                     @php $portatilActivo = request()->routeIs('portatiles.*'); @endphp
                     <li class="nav-item">
-                        <a class="nav-link justify-content-between {{ $portatilActivo ? 'text-white' : '' }}" data-bs-toggle="collapse" href="#menuPortatiles" role="button" aria-expanded="{{ $portatilActivo ? 'true' : 'false' }}" title="Diagnóstico Portátiles">
+                        <a class="nav-link justify-content-between {{ $portatilActivo ? 'text-white' : '' }}" data-bs-toggle="collapse" href="#menuPortatiles" role="button" aria-expanded="{{ $portatilActivo ? 'true' : 'false' }}" title="Portátiles">
                             <span class="d-flex align-items-center gap-2">
                                 <i class="fas fa-laptop fa-fw text-warning flex-shrink-0"></i>
-                                <span class="sidebar-text">Diagnóstico Portátiles</span>
+                                <span class="sidebar-text">Portátiles</span>
                             </span>
                             <i class="fas fa-chevron-down small opacity-75 sidebar-chevron"></i>
                         </a>
@@ -317,7 +375,7 @@
                     @can('inventario.ver')
                     <li class="nav-item">
                         <a class="nav-link {{ request()->routeIs('inventario.*') ? 'active' : '' }}" href="{{ route('inventario.index') }}" title="Inventario">
-                            <i class="fa-solid fa-boxes-stacked fa-fw text-secondary flex-shrink-0"></i>
+                            <i class="fa-solid fa-boxes-stacked fa-fw text-light opacity-75 flex-shrink-0"></i>
                             <span class="sidebar-text">Inventario</span>
                         </a>
                     </li>
@@ -325,7 +383,7 @@
                     @can('cargue_masivo.ejecutar')
                     <li class="nav-item">
                         <a class="nav-link {{ request()->routeIs('cargue-masivo.*') ? 'active' : '' }}" href="{{ route('cargue-masivo.index') }}" title="Cargue Masivo">
-                            <i class="fa-solid fa-cloud-arrow-up fa-fw text-secondary flex-shrink-0"></i>
+                            <i class="fa-solid fa-cloud-arrow-up fa-fw text-light opacity-75 flex-shrink-0"></i>
                             <span class="sidebar-text">Cargue Masivo</span>
                         </a>
                     </li>
@@ -333,7 +391,7 @@
                     @can('trazabilidad.ver')
                     <li class="nav-item">
                         <a class="nav-link {{ request()->routeIs('trazabilidad.*') ? 'active' : '' }}" href="{{ route('trazabilidad.index') }}" title="Trazabilidad">
-                            <i class="fa-solid fa-clock-rotate-left fa-fw text-secondary flex-shrink-0"></i>
+                            <i class="fa-solid fa-clock-rotate-left fa-fw text-light opacity-75 flex-shrink-0"></i>
                             <span class="sidebar-text">Trazabilidad</span>
                         </a>
                     </li>
@@ -341,7 +399,7 @@
                     @can('metas.configurar')
                     <li class="nav-item">
                         <a class="nav-link {{ request()->routeIs('metas.*') ? 'active' : '' }}" href="{{ route('metas.index') }}" title="Metas por Módulo">
-                            <i class="fa-solid fa-bullseye fa-fw text-secondary flex-shrink-0"></i>
+                            <i class="fa-solid fa-bullseye fa-fw text-light opacity-75 flex-shrink-0"></i>
                             <span class="sidebar-text">Metas por Módulo</span>
                         </a>
                     </li>
@@ -349,7 +407,7 @@
                     @can('usuarios.ver')
                     <li class="nav-item">
                         <a class="nav-link {{ request()->routeIs('usuarios.*') ? 'active' : '' }}" href="{{ route('usuarios.index') }}" title="Usuarios">
-                            <i class="fa-solid fa-users-gear fa-fw text-secondary flex-shrink-0"></i>
+                            <i class="fa-solid fa-users-gear fa-fw text-light opacity-75 flex-shrink-0"></i>
                             <span class="sidebar-text">Usuarios</span>
                         </a>
                     </li>

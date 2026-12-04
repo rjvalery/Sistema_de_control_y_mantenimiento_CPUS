@@ -9,7 +9,7 @@ class GarantiaPortatil extends Model
 {
     use HasFactory;
 
-    protected $table = 'garantias_portatiles';
+    protected $table = 'portatiles_registros';
     protected $primaryKey = 'id';
     public $timestamps = false;
 

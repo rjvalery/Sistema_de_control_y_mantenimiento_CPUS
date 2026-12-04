@@ -108,10 +108,10 @@ class InventarioService
 
         // 1. Obtener todas las intervenciones de las tres bitácoras
         $colsEquipo = ['placa_id', 'num_traslado', 'nombre_analista', 'estado_actual', 'fecha_creacion'];
-        if (Schema::hasColumn('equipos', 'estado_limpieza')) {
+        if (Schema::hasColumn('cpus_registros', 'estado_limpieza')) {
             $colsEquipo[] = 'estado_limpieza';
         }
-        if (Schema::hasColumn('equipos', 'requiere_pasta_termica')) {
+        if (Schema::hasColumn('cpus_registros', 'requiere_pasta_termica')) {
             $colsEquipo[] = 'requiere_pasta_termica';
         }
         $equipos = Equipo::select($colsEquipo)->orderByDesc('id')->get();
@@ -119,7 +119,7 @@ class InventarioService
         $portatiles = GarantiaPortatil::select('placa_id_equipo as placa_id', 'numero_traslado as num_traslado', 'nombre_analista', 'estado_actual_equipo', 'created_at as fecha_creacion')->orderByDesc('id')->get();
         $maquinaEstados = app(MaquinaEstadosService::class);
 
-        // 2. Conciliar garantias_portatiles sin traslado
+        // 2. Conciliar portatiles_registros sin traslado
         $portatilesSinTraslado = GarantiaPortatil::whereNull('numero_traslado')->orWhere('numero_traslado', '')->get();
         foreach ($portatilesSinTraslado as $po) {
             $placa = trim($po->placa_id_equipo);

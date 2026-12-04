@@ -9,7 +9,7 @@ class Equipo extends Model
 {
     use HasFactory;
 
-    protected $table = 'equipos';
+    protected $table = 'cpus_registros';
     protected $primaryKey = 'id';
     public $timestamps = false;
 

@@ -371,9 +371,9 @@ class DashboardMetricasService
         }
 
         $tabla = match ($modulo) {
-            'cpu'        => 'equipos',
+            'cpu'        => 'cpus_registros',
             'soplado'    => 'soplado_registros',
-            'portatiles' => 'garantias_portatiles',
+            'portatiles' => 'portatiles_registros',
             default      => null,
         };
 
@@ -430,7 +430,7 @@ class DashboardMetricasService
 
     private function columnaFechaPortatiles(): string
     {
-        return Schema::hasColumn('garantias_portatiles', 'fecha_creacion')
+        return Schema::hasColumn('portatiles_registros', 'fecha_creacion')
             ? 'COALESCE(created_at, fecha_creacion)'
             : 'created_at';
     }
@@ -602,7 +602,7 @@ class DashboardMetricasService
 
         $analistaExpr = fn (string $col): string => "LOWER(TRIM({$col})) as analista";
 
-        $qEquiposHoy = DB::table('equipos')
+        $qEquiposHoy = DB::table('cpus_registros')
             ->selectRaw($analistaExpr('nombre_analista'))
             ->whereBetween('fecha_creacion', [$hoyIni, $hoyFin])
             ->whereNotNull('nombre_analista')
@@ -614,7 +614,7 @@ class DashboardMetricasService
             ->whereNotNull('nombre_analista')
             ->where('nombre_analista', '!=', '');
 
-        $qPortatilesHoy = DB::table('garantias_portatiles')
+        $qPortatilesHoy = DB::table('portatiles_registros')
             ->selectRaw($analistaExpr('nombre_analista'))
             ->whereRaw("{$colFechaPort} BETWEEN ? AND ?", [$hoyIni, $hoyFin])
             ->whereNotNull('nombre_analista')
@@ -755,7 +755,7 @@ class DashboardMetricasService
         $fuentes = [];
 
         if ($moduloFiltro === 'todos' || $moduloFiltro === 'cpu') {
-            $fuentes[] = DB::table('equipos')->selectRaw("
+            $fuentes[] = DB::table('cpus_registros')->selectRaw("
                 id,
                 {$texto("'cpu'")} AS origen,
                 {$texto('nombre_analista')} AS analista_intervencion,
@@ -789,7 +789,7 @@ class DashboardMetricasService
         }
 
         if ($moduloFiltro === 'todos' || $moduloFiltro === 'portatiles') {
-            $fuentes[] = DB::table('garantias_portatiles')->selectRaw("
+            $fuentes[] = DB::table('portatiles_registros')->selectRaw("
                 id,
                 {$texto("'portatiles'")} AS origen,
                 {$texto('nombre_analista')} AS analista_intervencion,

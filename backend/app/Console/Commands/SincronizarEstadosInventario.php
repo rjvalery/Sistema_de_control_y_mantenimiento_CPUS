@@ -13,7 +13,7 @@ class SincronizarEstadosInventario extends Command
 {
     protected $signature = 'inventario:sincronizar-estados {--dry-run : Simula la conciliación sin modificar la base de datos}';
 
-    protected $description = 'Concilia de forma idempotente el estado canónico de todo inventario_general a partir de equipos, garantias_portatiles y soplado_registros';
+    protected $description = 'Concilia de forma idempotente el estado canónico de todo inventario_general a partir de cpus_registros, portatiles_registros y soplado_registros';
 
     public function handle(MaquinaEstadosService $maquina): int
     {
@@ -25,22 +25,22 @@ class SincronizarEstadosInventario extends Command
 
         $this->line('Construyendo índices en memoria de equipos, portátiles y soplado...');
 
-        $hasLimpieza = Schema::hasColumn('equipos', 'estado_limpieza');
-        $hasPasta    = Schema::hasColumn('equipos', 'requiere_pasta_termica');
+        $hasLimpieza = Schema::hasColumn('cpus_registros', 'estado_limpieza');
+        $hasPasta    = Schema::hasColumn('cpus_registros', 'requiere_pasta_termica');
         $colFechaSop = Schema::hasColumn('soplado_registros', 'fecha_registro')
             ? 'COALESCE(fecha_registro, created_at)'
             : 'created_at';
-        $colFechaPort = Schema::hasColumn('garantias_portatiles', 'fecha_creacion')
+        $colFechaPort = Schema::hasColumn('portatiles_registros', 'fecha_creacion')
             ? 'COALESCE(created_at, fecha_creacion)'
             : 'created_at';
 
-        // 1. Índice de últimos registros por identificador en Diagnóstico CPU (equipos)
+        // 1. Índice de últimos registros por identificador en Diagnóstico CPU (cpus_registros)
         $colsCpu = ['id', 'placa_id', 'serial', 'nombre_analista', 'estado_actual', 'fecha_creacion'];
         if ($hasLimpieza) $colsCpu[] = 'estado_limpieza';
         if ($hasPasta)    $colsCpu[] = 'requiere_pasta_termica';
 
         $mapCpu = [];
-        foreach (DB::table('equipos')->select($colsCpu)->orderBy('id', 'asc')->cursor() as $row) {
+        foreach (DB::table('cpus_registros')->select($colsCpu)->orderBy('id', 'asc')->cursor() as $row) {
             $evento = [
                 'modulo'                 => 'equipos',
                 'modulo_label'           => 'Diagnóstico CPU',
@@ -55,10 +55,10 @@ class SincronizarEstadosInventario extends Command
             $this->indexarEvento($mapCpu, [$row->placa_id, $row->serial], $evento);
         }
 
-        // 2. Índice de últimos registros en Portátiles (garantias_portatiles)
+        // 2. Índice de últimos registros en Portátiles (portatiles_registros)
         $mapPort = [];
         foreach (
-            DB::table('garantias_portatiles')
+            DB::table('portatiles_registros')
                 ->selectRaw("id, placa_id_equipo, serial, serial_disco, nombre_analista, estado_actual_equipo, {$colFechaPort} as fecha_evt")
                 ->orderBy('id', 'asc')
                 ->cursor() as $row
