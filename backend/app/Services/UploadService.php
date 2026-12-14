@@ -60,6 +60,13 @@ class UploadService
 
         $archivo = $request->file('evidencia') ?? $request->file('foto') ?? $request->file('foto_equipo') ?? $request->file('foto_ruta');
         if (!$archivo || !$archivo->isValid()) {
+            if ($archivo) {
+                Log::warning('UploadService: Archivo recibido pero inválido al subir evidencia.', [
+                    'modulo' => $modulo,
+                    'placa'  => $placaForzada,
+                    'error'  => $archivo->getErrorMessage(),
+                ]);
+            }
             return null;
         }
 

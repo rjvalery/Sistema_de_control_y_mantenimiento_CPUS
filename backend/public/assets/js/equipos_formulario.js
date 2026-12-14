@@ -1,9 +1,12 @@
 let fotoOptimBlob = null;
+let archivoOriginalSeleccionado = null;
 let optimizacionPromesa = null;
 let previewObjectUrl = null;
 let busquedaAbortController = null;
 let registrosSesion = 0;
 let enfocarPlacaAlCerrarModal = false;
+
+const MAX_BYTES_SUBIDA = 1.5 * 1024 * 1024; // 1.5 MB para respetar holgadamente upload_max_filesize=2M
 
 const AUX_INTERVENCION_NAMES = [
     'aux_disco_cap',
@@ -475,6 +478,7 @@ function manejarSeleccionFoto(input) {
     const principal = document.getElementById('foto_equipo');
 
     limpiarErrorEvidencia();
+    archivoOriginalSeleccionado = file;
 
     if (principal && input !== principal) {
         principal.required = false;
@@ -488,9 +492,29 @@ function manejarSeleccionFoto(input) {
     }
 
     optimizarImagen(file);
-    if (input !== principal) {
-        input.value = '';
+}
+
+function canvasABlobCompresion(canvas, calidad) {
+    return new Promise((resolve) => {
+        canvas.toBlob((blob) => {
+            resolve(blob && blob.size > 0 ? blob : null);
+        }, 'image/jpeg', calidad);
+    });
+}
+
+async function comprimirCanvasBajoLimite(canvas) {
+    const calidades = [0.72, 0.58, 0.45, 0.35];
+    let ultimoBlob = null;
+    for (const cal of calidades) {
+        const b = await canvasABlobCompresion(canvas, cal);
+        if (b) {
+            ultimoBlob = b;
+            if (b.size <= MAX_BYTES_SUBIDA) {
+                return b;
+            }
+        }
     }
+    return ultimoBlob;
 }
 
 function optimizarConElementoImage(file, maxDim) {
@@ -498,14 +522,19 @@ function optimizarConElementoImage(file, maxDim) {
         const img = new Image();
         const tempUrl = URL.createObjectURL(file);
 
-        img.onload = () => {
+        img.onload = async () => {
             try {
                 let width = img.naturalWidth || img.width;
                 let height = img.naturalHeight || img.height;
+                if (!width || !height) {
+                    URL.revokeObjectURL(tempUrl);
+                    reject(new Error('Dimensiones de imagen inválidas'));
+                    return;
+                }
                 if (width > maxDim || height > maxDim) {
                     const ratio = Math.min(maxDim / width, maxDim / height);
-                    width = Math.round(width * ratio);
-                    height = Math.round(height * ratio);
+                    width = Math.max(1, Math.round(width * ratio));
+                    height = Math.max(1, Math.round(height * ratio));
                 }
 
                 const canvas = document.createElement('canvas');
@@ -515,10 +544,9 @@ function optimizarConElementoImage(file, maxDim) {
                 ctx.drawImage(img, 0, 0, width, height);
                 URL.revokeObjectURL(tempUrl);
 
-                canvas.toBlob((blob) => {
-                    if (blob) resolve(blob);
-                    else reject(new Error('toBlob vacío'));
-                }, 'image/jpeg', 0.65);
+                const blob = await comprimirCanvasBajoLimite(canvas);
+                if (blob && blob.size > 0) resolve(blob);
+                else reject(new Error('toBlob vacío'));
             } catch (err) {
                 URL.revokeObjectURL(tempUrl);
                 reject(err);
@@ -541,6 +569,7 @@ function optimizarImagen(file) {
 
     if (!file) {
         fotoOptimBlob = null;
+        archivoOriginalSeleccionado = null;
         optimizacionPromesa = null;
         return;
     }
@@ -562,20 +591,27 @@ function optimizarImagen(file) {
         try {
             if ('createImageBitmap' in window) {
                 try {
-                    const bitmap = await createImageBitmap(file, { resizeWidth: maxDim, resizeQuality: 'medium' });
+                    const bitmap = await createImageBitmap(file);
+                    let w = bitmap.width;
+                    let h = bitmap.height;
+                    if (w > maxDim || h > maxDim) {
+                        const ratio = Math.min(maxDim / w, maxDim / h);
+                        w = Math.max(1, Math.round(w * ratio));
+                        h = Math.max(1, Math.round(h * ratio));
+                    }
                     const canvas = document.createElement('canvas');
-                    canvas.width = bitmap.width;
-                    canvas.height = bitmap.height;
+                    canvas.width = w;
+                    canvas.height = h;
                     const ctx = canvas.getContext('2d');
-                    ctx.drawImage(bitmap, 0, 0);
+                    ctx.drawImage(bitmap, 0, 0, w, h);
                     bitmap.close();
-                    blobFinal = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.65));
+                    blobFinal = await comprimirCanvasBajoLimite(canvas);
                 } catch (e) {
                     blobFinal = null;
                 }
             }
 
-            if (!blobFinal) {
+            if (!blobFinal || blobFinal.size === 0) {
                 try {
                     blobFinal = await optimizarConElementoImage(file, maxDim);
                 } catch (e) {
@@ -583,7 +619,7 @@ function optimizarImagen(file) {
                 }
             }
 
-            if (blobFinal) {
+            if (blobFinal && blobFinal.size > 0) {
                 fotoOptimBlob = blobFinal;
                 if (uploadLabel) {
                     uploadLabel.innerHTML = `<i class="fa-solid fa-circle-check text-success me-1"></i> Foto lista (${(blobFinal.size / 1024).toFixed(0)} KB)`;
@@ -591,7 +627,7 @@ function optimizarImagen(file) {
             } else {
                 fotoOptimBlob = file;
                 if (uploadLabel) {
-                    uploadLabel.innerHTML = '<i class="fa-solid fa-circle-check text-success me-1"></i> Foto cargada (original).';
+                    uploadLabel.innerHTML = `<i class="fa-solid fa-circle-check text-success me-1"></i> Foto cargada (${(file.size / 1024).toFixed(0)} KB).`;
                 }
             }
         } catch (err) {
@@ -607,6 +643,7 @@ function optimizarImagen(file) {
 
 function limpiarPrevisualizacion() {
     fotoOptimBlob = null;
+    archivoOriginalSeleccionado = null;
     optimizacionPromesa = null;
 
     if (previewObjectUrl) {
@@ -744,7 +781,13 @@ function validarFormularioCliente() {
     const esGarantia = estadoAct === 'Garantia';
     const requiereFoto = !esGarantia && tipoGestion !== 'Baja';
     const principal = document.getElementById('foto_equipo');
-    const tieneFoto = Boolean(fotoOptimBlob || (principal && principal.files && principal.files.length > 0));
+    const camara = document.getElementById('foto_camara_diagnostico');
+    const tieneFoto = Boolean(
+        fotoOptimBlob ||
+        archivoOriginalSeleccionado ||
+        (principal && principal.files && principal.files.length > 0) ||
+        (camara && camara.files && camara.files.length > 0)
+    );
 
     if (requiereFoto && !tieneFoto) {
         agregar('evidencia', 'Debes capturar o seleccionar una fotografía como evidencia antes de guardar.');
@@ -801,10 +844,24 @@ async function enviarFormulario() {
             formData.delete('evidencia');
             formData.delete('foto');
             formData.delete('foto_equipo');
-        } else if (fotoOptimBlob) {
-            formData.set('evidencia', fotoOptimBlob, 'foto_diagnostico.jpg');
-            formData.delete('foto');
-            formData.delete('foto_equipo');
+        } else {
+            const principalEl = document.getElementById('foto_equipo');
+            const camaraEl = document.getElementById('foto_camara_diagnostico');
+            const archivoFinal = (fotoOptimBlob && fotoOptimBlob.size > 0)
+                ? fotoOptimBlob
+                : (archivoOriginalSeleccionado ||
+                   (principalEl && principalEl.files && principalEl.files[0]) ||
+                   (camaraEl && camaraEl.files && camaraEl.files[0]) ||
+                   null);
+
+            if (archivoFinal) {
+                const nombreArchivo = (archivoFinal instanceof File && archivoFinal.name && fotoOptimBlob !== archivoFinal)
+                    ? archivoFinal.name
+                    : 'foto_diagnostico.jpg';
+                formData.set('evidencia', archivoFinal, nombreArchivo);
+                formData.delete('foto');
+                formData.delete('foto_equipo');
+            }
         }
 
         return formData;

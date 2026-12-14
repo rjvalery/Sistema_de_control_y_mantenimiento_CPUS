@@ -25,6 +25,14 @@
                         <input type="hidden" name="timestamp_registro" id="timestamp_registro" value="{{ old('timestamp_registro', now()->format('Y-m-d H:i:s')) }}">
                         <input type="hidden" name="serial" id="serial" value="">
 
+                        {{-- Resumen visible de errores de validación cliente / servidor (422) --}}
+                        <div id="erroresValidacionContainer" class="alert alert-danger d-none mb-4 shadow-sm" role="alert">
+                            <div class="fw-bold small mb-1">
+                                <i class="fas fa-exclamation-circle me-1"></i> Corrige los siguientes campos antes de guardar:
+                            </div>
+                            <ul id="listaErroresValidacion" class="mb-0 small ps-3"></ul>
+                        </div>
+
                         {{-- Analista: oculto para rol analista; selector solo para otros roles --}}
                         @if(auth()->user()->rol === 'analista')
                             <input type="hidden" name="nombre_analista" id="nombre_analista" value="{{ auth()->user()->nombre }}">
@@ -409,16 +417,16 @@
                                 <span id="badge_evidencia_estado" class="badge bg-light text-secondary fw-normal">Obligatoria</span>
                             </div>
 
-                            <div class="upload-dropzone-subtle p-3 text-center">
+                            <div id="zona_evidencia_drop" class="upload-dropzone-subtle p-3 text-center position-relative">
                                 <input type="file"
                                        name="evidencia"
                                        id="foto_equipo"
-                                       class="d-none"
+                                       class="position-absolute top-0 start-0 w-100 h-100 opacity-0"
+                                       style="cursor: pointer; z-index: 2;"
                                        accept="image/*"
-                                       capture="environment"
                                        onchange="manejarSeleccionFoto(this)">
 
-                                <label for="foto_equipo" class="d-flex flex-column align-items-center justify-content-center py-2 mb-0 w-100" style="cursor: pointer;">
+                                <div class="d-flex flex-column align-items-center justify-content-center py-2 mb-0 w-100">
                                     <span class="text-secondary fw-medium small d-flex align-items-center gap-2">
                                         <i class="fas fa-paperclip text-muted"></i>
                                         <span>Adjuntar evidencia</span>
@@ -426,9 +434,9 @@
                                     <span id="upload-label" class="text-muted mt-1" style="font-size: 0.75rem;">
                                         Toca para capturar o subir foto
                                     </span>
-                                </label>
+                                </div>
 
-                                <div id="preview-container" class="d-none mt-2 pt-2 border-top position-relative d-inline-block">
+                                <div id="preview-container" class="d-none mt-2 pt-2 border-top position-relative d-inline-block" style="z-index: 3;">
                                     <img id="preview" src="#" alt="Vista previa" class="img-thumbnail rounded-3 shadow-sm" style="max-height: 160px; object-fit: cover;">
                                     <button type="button"
                                             onclick="limpiarPrevisualizacion()"
@@ -439,7 +447,7 @@
                                     </button>
                                 </div>
                             </div>
-                            <div id="evidencia_error" class="text-danger small mt-1"></div>
+                            <div id="evidencia_error" class="text-danger small mt-1 d-none"></div>
                         </div>
 
                         {{-- BOTÓN PRINCIPAL ÚNICO DE GUARDADO --}}
@@ -468,5 +476,5 @@
     };
 </script>
 <script src="{{ asset('assets/js/csrf_helper.js') }}"></script>
-<script src="{{ asset('assets/js/equipos_formulario.js') }}"></script>
+<script src="{{ asset('assets/js/equipos_formulario.js') }}?v={{ filemtime(public_path('assets/js/equipos_formulario.js')) }}"></script>
 @endsection

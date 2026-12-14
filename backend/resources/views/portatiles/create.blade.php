@@ -347,16 +347,16 @@
                                 <span class="badge bg-light text-secondary fw-normal">Opcional</span>
                             </div>
 
-                            <div class="upload-dropzone-subtle p-3 text-center">
+                            <div class="upload-dropzone-subtle p-3 text-center position-relative">
                                 <input type="file"
                                        name="foto_equipo"
                                        id="foto_equipo"
-                                       class="d-none"
+                                       class="position-absolute top-0 start-0 w-100 h-100 opacity-0"
+                                       style="cursor: pointer; z-index: 2;"
                                        accept="image/*"
-                                       capture="environment"
                                        onchange="manejarSeleccionFotoPortatil(this)">
 
-                                <label for="foto_equipo" class="d-flex flex-column align-items-center justify-content-center py-2 mb-0 w-100" style="cursor: pointer;">
+                                <div class="d-flex flex-column align-items-center justify-content-center py-2 mb-0 w-100">
                                     <span class="text-secondary fw-medium small d-flex align-items-center gap-2">
                                         <i class="fas fa-paperclip text-muted"></i>
                                         <span>Adjuntar evidencia</span>
@@ -364,9 +364,9 @@
                                     <span id="upload-label" class="text-muted mt-1" style="font-size: 0.75rem;">
                                         Toca para capturar o subir foto
                                     </span>
-                                </label>
+                                </div>
 
-                                <div id="preview-container" class="d-none mt-2 pt-2 border-top position-relative d-inline-block">
+                                <div id="preview-container" class="d-none mt-2 pt-2 border-top position-relative d-inline-block" style="z-index: 3;">
                                     <img id="preview" src="#" alt="Vista previa" class="img-thumbnail rounded-3 shadow-sm" style="max-height: 160px; object-fit: cover;">
                                     <button type="button"
                                             onclick="limpiarPrevisualizacion()"
@@ -421,5 +421,5 @@
     };
 </script>
 <script src="{{ asset('assets/js/csrf_helper.js') }}"></script>
-<script src="{{ asset('assets/js/portatiles_formulario.js') }}"></script>
+<script src="{{ asset('assets/js/portatiles_formulario.js') }}?v={{ filemtime(public_path('assets/js/portatiles_formulario.js')) }}"></script>
 @endsection

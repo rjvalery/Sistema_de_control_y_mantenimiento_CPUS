@@ -1,8 +1,10 @@
 let fotoOptimBlob = null;
+let archivoOriginalSeleccionado = null;
 let optimizacionPromesa = null;
 let previewObjectUrl = null;
 let sopladoBloqueado = false;
 let mensajeBloqueoSoplado = '';
+const MAX_BYTES_SUBIDA_SOPLADO = 1.5 * 1024 * 1024;
 
 function revocarPreviewUrl() {
     if (previewObjectUrl) {
@@ -51,6 +53,7 @@ function limpiarPrevisualizacion() {
 
     revocarPreviewUrl();
     fotoOptimBlob = null;
+    archivoOriginalSeleccionado = null;
     optimizacionPromesa = null;
 
     if (principal) {
@@ -84,6 +87,7 @@ function manejarSeleccionFotoSoplado(input) {
         return;
     }
 
+    archivoOriginalSeleccionado = file;
     optimizarImagen(file);
 }
 
@@ -171,11 +175,18 @@ function optimizarImagen(file) {
                 });
             }
 
-            const blob = await new Promise((resolve) => {
-                canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.65);
-            });
+            let blob = null;
+            for (const cal of [0.72, 0.58, 0.45, 0.35]) {
+                const intento = await new Promise((resolve) => {
+                    canvas.toBlob((b) => resolve(b && b.size > 0 ? b : null), 'image/jpeg', cal);
+                });
+                if (intento) {
+                    blob = intento;
+                    if (intento.size <= MAX_BYTES_SUBIDA_SOPLADO) break;
+                }
+            }
 
-            if (blob) {
+            if (blob && blob.size > 0) {
                 fotoOptimBlob = blob;
                 if (uploadLabel) {
                     uploadLabel.innerHTML = `<i class="fa-solid fa-circle-check text-success me-1"></i> Foto lista (${(blob.size / 1024).toFixed(0)} KB)`;
@@ -242,8 +253,11 @@ async function enviarFormulario() {
             formData.set('serial', serialVal);
         }
 
-        if (fotoOptimBlob) {
-            formData.set('foto_equipo', fotoOptimBlob, 'foto_evidencia.jpg');
+        const archivoFinal = (fotoOptimBlob && fotoOptimBlob.size > 0)
+            ? fotoOptimBlob
+            : (archivoOriginalSeleccionado || null);
+        if (archivoFinal) {
+            formData.set('foto_equipo', archivoFinal, 'foto_evidencia.jpg');
             formData.delete('evidencia');
             formData.delete('foto');
         }

@@ -1,8 +1,10 @@
 let fotoOptimBlob = null;
+let archivoOriginalSeleccionado = null;
 let optimizacionPromesa = null;
 let previewObjectUrl = null;
 let debounceTimer = null;
 let enfocarPlacaAlCerrarModal = false;
+const MAX_BYTES_SUBIDA_PORTATIL = 1.5 * 1024 * 1024;
 
 function escapeHtml(str) {
     if (str === null || str === undefined) return '';
@@ -279,18 +281,35 @@ function resetContenedorPiezas() {
 // ==========================================
 
 function manejarSeleccionFotoPortatil(input) {
-    if (!input.files || !input.files[0]) return;
+    if (!input || !input.files || !input.files[0]) return;
     const file = input.files[0];
+    archivoOriginalSeleccionado = file;
 
     const fotoEquipoInput = document.getElementById('foto_equipo');
     if (fotoEquipoInput && input !== fotoEquipoInput) {
-        const dt = new DataTransfer();
-        dt.items.add(file);
-        fotoEquipoInput.files = dt.files;
-        input.value = '';
+        try {
+            if (window.DataTransfer) {
+                const dt = new DataTransfer();
+                dt.items.add(file);
+                fotoEquipoInput.files = dt.files;
+            }
+        } catch (e) {}
     }
 
     optimizacionPromesa = optimizarImagenPortatil(file);
+}
+
+async function comprimirCanvasPortatil(canvas) {
+    const calidades = [0.72, 0.58, 0.45, 0.35];
+    let ultimoBlob = null;
+    for (const cal of calidades) {
+        const b = await new Promise((resolve) => canvas.toBlob((blob) => resolve(blob && blob.size > 0 ? blob : null), 'image/jpeg', cal));
+        if (b) {
+            ultimoBlob = b;
+            if (b.size <= MAX_BYTES_SUBIDA_PORTATIL) return b;
+        }
+    }
+    return ultimoBlob;
 }
 
 async function optimizarImagenPortatil(file) {
@@ -304,31 +323,64 @@ async function optimizarImagenPortatil(file) {
     if (preview) preview.src = previewObjectUrl;
     if (previewContainer) previewContainer.classList.remove('d-none');
 
-    try {
-        const bitmap = await createImageBitmap(file);
-        const maxDim = 1200;
-        let width = bitmap.width;
-        let height = bitmap.height;
+    const maxDim = 1000;
+    let blobFinal = null;
 
-        if (width > maxDim || height > maxDim) {
-            if (width > height) {
-                height = Math.round((height * maxDim) / width);
-                width = maxDim;
-            } else {
-                width = Math.round((width * maxDim) / height);
-                height = maxDim;
+    try {
+        if ('createImageBitmap' in window) {
+            try {
+                const bitmap = await createImageBitmap(file);
+                let width = bitmap.width;
+                let height = bitmap.height;
+                if (width > maxDim || height > maxDim) {
+                    const ratio = Math.min(maxDim / width, maxDim / height);
+                    width = Math.max(1, Math.round(width * ratio));
+                    height = Math.max(1, Math.round(height * ratio));
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                canvas.getContext('2d').drawImage(bitmap, 0, 0, width, height);
+                bitmap.close();
+                blobFinal = await comprimirCanvasPortatil(canvas);
+            } catch (e) {
+                blobFinal = null;
             }
         }
 
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        canvas.getContext('2d').drawImage(bitmap, 0, 0, width, height);
-        bitmap.close();
+        if (!blobFinal || blobFinal.size === 0) {
+            blobFinal = await new Promise((resolve) => {
+                const img = new Image();
+                const tmpUrl = URL.createObjectURL(file);
+                img.onload = async () => {
+                    try {
+                        let w = img.naturalWidth || img.width;
+                        let h = img.naturalHeight || img.height;
+                        if (w > maxDim || h > maxDim) {
+                            const ratio = Math.min(maxDim / w, maxDim / h);
+                            w = Math.max(1, Math.round(w * ratio));
+                            h = Math.max(1, Math.round(h * ratio));
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = w;
+                        canvas.height = h;
+                        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                        URL.revokeObjectURL(tmpUrl);
+                        resolve(await comprimirCanvasPortatil(canvas));
+                    } catch (err) {
+                        URL.revokeObjectURL(tmpUrl);
+                        resolve(null);
+                    }
+                };
+                img.onerror = () => {
+                    URL.revokeObjectURL(tmpUrl);
+                    resolve(null);
+                };
+                img.src = tmpUrl;
+            });
+        }
 
-        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.70));
-        fotoOptimBlob = blob || file;
-
+        fotoOptimBlob = (blobFinal && blobFinal.size > 0) ? blobFinal : file;
         const kb = Math.max(1, Math.round(fotoOptimBlob.size / 1024));
         if (uploadLabel) {
             uploadLabel.innerHTML = `<span class="text-success fw-semibold"><i class="fas fa-check-circle me-1"></i> Evidencia lista (${kb} KB)</span>`;
@@ -343,6 +395,7 @@ async function optimizarImagenPortatil(file) {
 
 function limpiarPrevisualizacion() {
     fotoOptimBlob = null;
+    archivoOriginalSeleccionado = null;
     optimizacionPromesa = null;
 
     if (previewObjectUrl) {
@@ -351,14 +404,16 @@ function limpiarPrevisualizacion() {
     }
 
     const fotoEquipoInput = document.getElementById('foto_equipo');
+    const fotoCamaraInput = document.getElementById('foto_camara_portatil');
     const preview = document.getElementById('preview');
     const previewContainer = document.getElementById('preview-container');
     const uploadLabel = document.getElementById('upload-label');
 
     if (fotoEquipoInput) fotoEquipoInput.value = '';
+    if (fotoCamaraInput) fotoCamaraInput.value = '';
     if (preview) preview.src = '#';
     if (previewContainer) previewContainer.classList.add('d-none');
-    if (uploadLabel) uploadLabel.textContent = 'Toca para capturar o subir foto';
+    if (uploadLabel) uploadLabel.textContent = 'Toca para capturar con cámara o seleccionar imagen';
 }
 
 // ==========================================
@@ -392,8 +447,11 @@ async function enviarFormulario() {
             fd.set('placa_id_equipo', placaVal);
             if (serialVal) fd.set('serial', serialVal);
 
-            if (fotoOptimBlob) {
-                fd.set('foto_equipo', fotoOptimBlob, 'evidencia_laptop.jpg');
+            const archivoFinal = (fotoOptimBlob && fotoOptimBlob.size > 0)
+                ? fotoOptimBlob
+                : (archivoOriginalSeleccionado || null);
+            if (archivoFinal) {
+                fd.set('foto_equipo', archivoFinal, 'evidencia_laptop.jpg');
             }
             fd.delete('evidencia');
             fd.delete('foto');
