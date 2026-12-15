@@ -185,11 +185,11 @@
     $estadosList = collect($estadosInventario ?? []);
     $totalInventarioCanonico = $estadosList->sum('cantidad');
 
-    $exportParams = array_filter([
-        'modulo'      => $modulo ?? 'todos',
+    $exportParamsGlobal = array_filter([
+        'modulo'      => 'todos',
         'fecha_desde' => request('fecha_desde'),
         'fecha_hasta' => request('fecha_hasta'),
-    ]);
+    ], fn($v) => $v !== null && $v !== '');
 @endphp
 
 <div class="container-fluid px-0 px-md-1">
@@ -247,8 +247,11 @@
 
             <div class="col-12 col-sm-auto ms-sm-auto ms-lg-0 d-grid d-sm-flex">
                 <a id="btnDescargarExcel"
-                   href="{{ route('dashboard.exportar', $exportParams) }}"
-                   class="btn btn-success btn-sm fw-semibold text-nowrap d-inline-flex align-items-center justify-content-center">
+                   href="{{ route('dashboard.exportar', $exportParamsGlobal) }}"
+                   data-base-url="{{ route('dashboard.exportar') }}"
+                   data-modulo="todos"
+                   class="btn btn-success btn-sm fw-semibold text-nowrap d-inline-flex align-items-center justify-content-center"
+                   title="Descargar bitácora consolidada (CPU, Soplado y Portátiles)">
                     <i class="fas fa-file-csv me-1"></i> Descargar Bitácora
                 </a>
             </div>
@@ -456,9 +459,6 @@
                 </div>
 
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <a href="{{ route('dashboard.exportar', $exportParams) }}" class="btn btn-success btn-sm fw-semibold">
-                        <i class="fas fa-file-csv me-1"></i> Descargar Bitácora
-                    </a>
                     <button type="button" onclick="toggleModuloHistorial('todos')" class="btn btn-outline-secondary btn-sm">
                         <i class="fas fa-times me-1"></i> Ocultar
                     </button>
@@ -616,6 +616,23 @@
         if (secHist) {
             secHist.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
+
+        const sincronizarEnlaceExport = () => {
+            const btn = document.getElementById('btnDescargarExcel');
+            if (!btn || !btn.dataset.baseUrl) return;
+            const fDesde = document.getElementById('fecha_desde')?.value?.trim() || '';
+            const fHasta = document.getElementById('fecha_hasta')?.value?.trim() || '';
+            const url = new URL(btn.dataset.baseUrl, window.location.origin);
+            url.searchParams.set('modulo', 'todos');
+            if (fDesde) url.searchParams.set('fecha_desde', fDesde);
+            if (fHasta) url.searchParams.set('fecha_hasta', fHasta);
+            btn.setAttribute('href', url.toString());
+        };
+
+        document.getElementById('fecha_desde')?.addEventListener('change', sincronizarEnlaceExport);
+        document.getElementById('fecha_hasta')?.addEventListener('change', sincronizarEnlaceExport);
+        document.getElementById('btnDescargarExcel')?.addEventListener('click', sincronizarEnlaceExport);
+        sincronizarEnlaceExport();
     });
 </script>
 @endsection

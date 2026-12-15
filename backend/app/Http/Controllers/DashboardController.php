@@ -131,8 +131,9 @@ class DashboardController extends Controller
         $incluirCpu = $incluirTodos || str_contains($paramModulo, 'cpu') || str_contains($paramModulo, 'equipo');
         $incluirSoplado = $incluirTodos || str_contains($paramModulo, 'sopla');
         $incluirPortatiles = $incluirTodos || str_contains($paramModulo, 'portat') || str_contains($paramModulo, 'laptop') || str_contains($paramModulo, 'garant');
-        $incluirMonitores = $incluirTodos || str_contains($paramModulo, 'monitor');
-        $incluirDiademas = $incluirTodos || str_contains($paramModulo, 'diadema');
+        // Monitores y Diademas están en construcción: no se incluyen en la bitácora consolidada ('todos')
+        $incluirMonitores = !$incluirTodos && str_contains($paramModulo, 'monitor');
+        $incluirDiademas = !$incluirTodos && str_contains($paramModulo, 'diadema');
 
         $encabezados = [
             'ID REGISTRO',
